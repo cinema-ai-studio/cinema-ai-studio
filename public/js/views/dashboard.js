@@ -50,6 +50,7 @@ export async function renderDashboard(ctx) {
           { id: 'longform', icon: icons.film, title: { ar: 'فيلم طويل', en: 'Long-form film' }, desc: { ar: 'الاختيارات والحساب الحقيقي: كام مشهد وكام كريدت ووقت الانتظار، واللي مش ممكن مقفول.', en: 'The real arithmetic: shots, credits and waiting time, with the impossible options locked.' }, ok: true },
           { id: 'director', icon: icons.spark, title: { ar: 'المخرج', en: 'Director' }, desc: { ar: 'فكرة → خطة مشاهد بلقطات وإضاءة وحركة، بثلاث مستويات خبرة.', en: 'An idea becomes a shot plan with lighting and movement, at three levels of detail.' }, ok: true },
           { id: 'ad', icon: icons.film, title: { ar: 'استوديو الإعلانات', en: 'Advertising studio' }, desc: { ar: 'صورة المنتج + وصف = إعلان من ٤ مشاهد، كل مشهد بيتحرك من الصورة.', en: 'Product image plus a description becomes a four-shot ad, each shot animated from the image.' }, ok: true },
+          { id: 'timeline', icon: icons.play, title: { ar: 'التايم لاين متعدد المسارات', en: 'Multitrack timeline' }, desc: { ar: 'أكتر من مسار صوت ببداية ومستوى لكل واحد، وكلهم بيتخلطوا في التصدير.', en: 'Several audio tracks, each with its own start and volume, all mixed into the export.' }, ok: true },
           { id: 'projects', icon: icons.dashboard, title: { ar: 'المشاريع المحفوظة', en: 'Saved projects' }, desc: { ar: 'كل مشروع بيتحفظ ويتفتح تاني.', en: 'Every project is saved and reopens.' }, ok: true },
         ].map((c) => `
           <article class="card" style="display:flex;flex-direction:column;gap:8px">
@@ -76,7 +77,6 @@ export async function renderDashboard(ctx) {
           { title: { ar: 'اللهجة المصرية والخليجية', en: 'Egyptian and Gulf accents' }, why: { ar: 'خدمة الصوت المجانية بترجّع فصحى واحدة لكل الطلبات.', en: 'The free voice service returns one MSA voice for every request.' } },
           { title: { ar: 'مقاطع من فيديو طويل', en: 'Shorts from a long video' }, why: { ar: 'محتاجة رفع فيديو طويل وتحليله — لسه مش مبني.', en: 'Needs long-video upload and analysis — not built yet.' } },
           { title: { ar: 'تحسين الجودة', en: 'Enhancement (upscale, denoise)' }, why: { ar: 'محتاج موديل تحسين على سيرفر. التصدير بيكبّر الصورة بس من غير تفاصيل جديدة.', en: 'Needs an upscaling model on a server. Export scales up the picture without adding detail.' } },
-          { title: { ar: 'التايم لاين متعدد المسارات', en: 'Multitrack timeline' }, why: { ar: 'التايم لاين الحالي مسار واحد للمشاهد مع صوت لكل مشهد.', en: 'The current timeline is a single scene track with one audio track per scene.' } },
           { title: { ar: '4K حقيقي', en: 'True 4K' }, why: { ar: 'المزوّد المجاني بيولّد ١٠٨٨ بكسل كحد أقصى؛ خيار 4K بيكبّر الصورة.', en: 'The free provider generates at most 1088 px; the 4K option upscales.' } },
         ].map((c) => `
           <article class="card" style="display:flex;flex-direction:column;gap:8px;opacity:.85">
@@ -136,7 +136,7 @@ export async function renderDashboard(ctx) {
       if (kind === 'director') return directorDialog();
       if (kind === 'ad') return adDialog();
       if (kind === 'projects') { view.querySelector('#project-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
-      if (kind === 'voice') return openStudio('voice');
+      if (kind === 'voice' || kind === 'timeline') return openStudio('voice');
       if (kind === 'subs') return openStudio('subtitles');
       if (kind === 'music' || kind === 'export') return openStudio('export');
       return openStudio();

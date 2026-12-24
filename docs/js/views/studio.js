@@ -1,9 +1,9 @@
-import { api } from '../api.js?v=my1z6qmg';
-import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my1z6qmg';
-import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my1z6qmg';
-import { t, localized } from '../i18n.js?v=my1z6qmg';
-import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my1z6qmg';
-import { state, navigate, refreshMe } from '../app.js?v=my1z6qmg';
+import { api } from '../api.js?v=my1z9j3d';
+import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my1z9j3d';
+import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my1z9j3d';
+import { t, localized } from '../i18n.js?v=my1z9j3d';
+import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my1z9j3d';
+import { state, navigate, refreshMe } from '../app.js?v=my1z9j3d';
 
 // Bundled CC0 music. The free serverless host cannot render music (no ffmpeg), so the app ships
 // a small library of public-domain tracks and mixes the chosen one in the browser export.
@@ -173,6 +173,7 @@ export async function renderStudio(ctx) {
         <div class="scrub" id="scrub"><i style="width:0%"></i><b style="inset-inline-start:0%"></b></div>
         <span class="timecode" id="timecode">0:00 / ${fmtDuration(s?.duration || 4)}</span>
         <button class="btn sm ghost" id="play-all">${esc(t('studio.playAll'))}</button>
+        <button class="btn sm" id="queue-all">${esc(localized({ ar: 'كمّل المشاهد الناقصة', en: 'Generate the missing scenes' }))}</button>
       </div>`;
   }
 
@@ -550,6 +551,53 @@ export async function renderStudio(ctx) {
         const rtl = document.documentElement.dir === 'rtl';
         const ratio = rtl ? (rect.right - event.clientX) / rect.width : (event.clientX - rect.left) / rect.width;
         video.currentTime = Math.max(0, Math.min(1, ratio)) * (video.duration || 0);
+      };
+    }
+    // Queue: generate every scene that has no clip yet, one at a time, saving after each one.
+    // It resumes from whatever is still missing, so closing the tab never loses finished scenes.
+    const queueAllBtn = document.getElementById('queue-all');
+    if (queueAllBtn) {
+      queueAllBtn.onclick = async () => {
+        const missing = project.scenes.filter((sc) => !sc.videoUrl && sc.status !== 'queued' && sc.status !== 'running');
+        if (!missing.length) { toast(localized({ ar: 'كل المشاهد خلصت.', en: 'Every scene is already generated.' }), 'ok'); return; }
+        queueAllBtn.disabled = true;
+        let done = 0;
+        for (const sc of missing) {
+          queueAllBtn.textContent = `${localized({ ar: 'بيولّد', en: 'Generating' })} ${done + 1}/${missing.length}`;
+          try {
+            const { job } = await api.post('/api/generate', {
+              projectId: project.id,
+              sceneId: sc.id,
+              mode: sc.mode || 'text2video',
+              prompt: sc.prompt || sc.text,
+              duration: sc.duration || 4,
+              style: sc.style || 'cinematic',
+              cameraMove: sc.cameraMove || 'static',
+              quality: sc.quality || 'standard',
+              imageAssetId: sc.imageAssetId || null,
+            });
+            for (let i = 0; i < 45; i += 1) {
+              await new Promise((r) => setTimeout(r, 4000));
+              const res = await api.get(`/api/jobs/${job.id}`);
+              const st = res.job?.status;
+              if (st === 'succeeded') { done += 1; break; }
+              if (st === 'failed' || st === 'canceled') {
+                toast(localized({ ar: `مشهد ${sc.order + 1} فشل عند المزوّد — وقفت هنا.`, en: `Scene ${sc.order + 1} failed at the provider — stopping here.` }), 'error');
+                queueAllBtn.disabled = false;
+                queueAllBtn.textContent = localized({ ar: 'كمّل المشاهد الناقصة', en: 'Generate the missing scenes' });
+                await refresh();
+                return;
+              }
+            }
+            await refresh();
+          } catch (err) {
+            toast(err.message, 'error');
+            break;
+          }
+        }
+        queueAllBtn.disabled = false;
+        queueAllBtn.textContent = localized({ ar: 'كمّل المشاهد الناقصة', en: 'Generate the missing scenes' });
+        toast(localized({ ar: `خلص ${done} مشهد`, en: `${done} scenes finished` }), 'ok');
       };
     }
     const playAllBtn = document.getElementById('play-all');
