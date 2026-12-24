@@ -215,3 +215,10 @@ account until verification succeeds. Options for the next run, in order:
 - The Hugging Face router needs a stored token; the current accounts have none, so that path is closed.
 - Consequence: any LLM feature must be one call per plan, with a deterministic fallback and a label saying which produced the output. Never send user account data, email, phone or memory content in a prompt to these endpoints.
 - The temporary `/api/_diag/llm` route used for this test has been removed and the function redeployed.
+
+## Director and long-form (24 Dec, 21:48 EET)
+
+- `server/director.js`: `MODES` (beginner 5 shots / professional 8 / Hollywood 12, different shot vocabularies and prompt depth), `rulePlan` (deterministic, seeded), `screenplayPass` (one Pollinations call, 25 s timeout, returns null on anything unexpected), `mergePlans` (model replaces beat/shot/lighting/movement/prompt per scene; rule scenes stay underneath).
+- Routes: `GET /api/director/modes`, `POST /api/director/plan` (returns `plan.source` = `rules` or `model`, plus `note: MODEL_UNAVAILABLE`). Verified live: rules give 5/8/12 scenes; the model path returned 8 scenes with its own text.
+- `GET /api/longform/options`: computes clips, credits and queue minutes for 5/10/20/30/60 minutes from the provider's real 4 s clips and the user's balance, and marks each option feasible or locked with a bilingual reason. The dashboard card shows this arithmetic; nothing starts a run.
+- Not built: a true background queue (jobs advance on a request while the app is open), project versions, pre-export QC, multi-track mixing.
