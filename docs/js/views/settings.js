@@ -90,7 +90,9 @@ export async function renderSettings(ctx) {
       });
       return config;
     };
-    card.querySelector('[data-action=save]').onclick = async () => {
+    const saveBtn = card.querySelector('[data-action=save]');
+    if (!saveBtn) return; // locked row (provider switched off on purpose)
+    saveBtn.onclick = async () => {
       try {
         await api.put(`/api/providers/${providerId}`, { config: collect() });
         toast(t('settings.saved'), 'ok');
