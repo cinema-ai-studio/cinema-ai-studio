@@ -1,7 +1,7 @@
-import { api } from '../api.js?v=my1x9qv0';
-import { t, localized } from '../i18n.js?v=my1x9qv0';
-import { esc } from '../ui.js?v=my1x9qv0';
-import { state } from '../app.js?v=my1x9qv0';
+import { api } from '../api.js?v=my1xe7s4';
+import { t, localized } from '../i18n.js?v=my1xe7s4';
+import { esc, toast } from '../ui.js?v=my1xe7s4';
+import { state, refreshMe } from '../app.js?v=my1xe7s4';
 
 export async function renderPlans(ctx) {
   const { view } = ctx;
@@ -14,6 +14,7 @@ export async function renderPlans(ctx) {
         <div><span class="label" style="margin:0">${esc(t('plans.balance'))}</span>
           <div style="font-size:26px;font-weight:800">${data.credits} <small style="font-size:12px;color:var(--muted)">${esc(t('common.credits'))}</small></div></div>
         <div class="spacer" style="flex:1"></div>
+        <button class="btn primary" id="claim-credits">${esc(localized({ ar: 'خد كريدت الشهر المجاني', en: 'Claim this month\'s free credits' }))}</button>
         <span class="tag violet">${esc(t('plans.current'))}: ${esc(data.current)}</span>
       </div>
       <div class="notice blue"><b>${esc(t('error.PAYMENT_NOT_CONNECTED'))}</b><div>${esc(t('plans.noPayment'))}</div></div>
@@ -36,6 +37,21 @@ export async function renderPlans(ctx) {
   view.querySelectorAll('[data-plan]').forEach((btn) => {
     btn.onclick = async () => {
       try {
+      const claim = document.getElementById('claim-credits');
+      if (claim) {
+        claim.onclick = async () => {
+          claim.disabled = true;
+          try {
+            const res = await api.post('/api/credits/claim', {});
+            toast(localized({ ar: `تم إضافة ${res.granted} كريدت`, en: `${res.granted} credits added` }), 'ok');
+            await refreshMe();
+            await renderPlans(ctx);
+          } catch (err) {
+            toast(err.message, 'error');
+            claim.disabled = false;
+          }
+        };
+      }
         await api.post(`/api/plans/${btn.dataset.plan}/upgrade`, {});
       } catch (err) {
         const { modal } = await import('../ui.js');

@@ -646,6 +646,27 @@ app.get('/api/voices', (c) =>
 );
 app.get('/api/moods', (c) => json(c, { moods: ['calm', 'cinematic', 'upbeat', 'sad', 'corporate'].map((id) => ({ id, label: id })) }));
 
+// Free-plan credits, once every 30 days. This is the app's own credit, not money: no payment is
+// involved, and the ledger keeps the grant visible next to every other credit movement.
+app.post('/api/credits/claim', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  const last = await get(c.env, "SELECT created_at FROM credit_ledger WHERE user_id = ? AND reason = 'monthly-grant' ORDER BY created_at DESC LIMIT 1", [user.id]);
+  if (last) {
+    const age = Date.now() - new Date(last.created_at).getTime();
+    const waitMs = 30 * 24 * 3600 * 1000 - age;
+    if (waitMs > 0) {
+      return err(c, 429, 'ALREADY_CLAIMED', `The free credits for this period were already granted on ${last.created_at}. They renew in ${Math.ceil(waitMs / 86400000)} days.`, { nextInDays: Math.ceil(waitMs / 86400000) });
+    }
+  }
+  const amount = 60;
+  await run(c.env, 'UPDATE users SET credits = credits + ? WHERE id = ?', [amount, user.id]);
+  await run(c.env, 'INSERT INTO credit_ledger (id, user_id, delta, reason, job_id, created_at) VALUES (?,?,?,?,?,?)', [
+    newId('led_'), user.id, amount, 'monthly-grant', null, nowIso(),
+  ]);
+  return json(c, { granted: amount, credits: user.credits + amount });
+});
+
 app.get('/api/plans', async (c) => {
   const user = await requireUser(c);
   if (!user) return;
