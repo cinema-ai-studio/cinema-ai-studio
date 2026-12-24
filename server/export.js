@@ -3,6 +3,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
+import { ffmpegPath, ffprobePath } from './bins.js';
 import { get } from './db.js';
 import { cuesFromScenes, toAss, resolutionSize } from './subtitles.js';
 
@@ -34,7 +35,7 @@ function run(cmd, args, timeoutMs = 15 * 60 * 1000) {
 
 async function hasFfmpeg() {
   try {
-    await run('ffmpeg', ['-version'], 10000);
+    await run(ffmpegPath, ['-version'], 10000);
     return true;
   } catch {
     return false;
@@ -141,7 +142,7 @@ export async function exportProject(userId, projectId, request) {
   args.push('-filter_complex', filters.join(';'), '-map', lastVideo, '-map', lastAudio);
   args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p');
   args.push('-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', outPath);
-  await run('ffmpeg', args);
+  await run(ffmpegPath, args);
 
   return { relPath: `${userId}/${outName}`, url: `/media/${userId}/${outName}` };
 }

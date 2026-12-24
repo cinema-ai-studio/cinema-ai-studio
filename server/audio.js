@@ -2,6 +2,7 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { ffmpegPath, ffprobePath } from './bins.js';
 
 const MEDIA_ROOT = process.env.MEDIA_DIR || path.resolve('./storage/media');
 
@@ -44,7 +45,7 @@ function run(cmd, args, timeoutMs = 120000) {
 async function ffprobeDuration(file) {
   try {
     const out = await new Promise((resolve, reject) => {
-      const child = spawn('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', file]);
+      const child = spawn(ffprobePath, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', file]);
       let buf = '';
       child.stdout.on('data', (d) => (buf += d.toString()));
       child.on('close', (code) => (code === 0 ? resolve(buf.trim()) : reject(new Error('ffprobe failed'))));
@@ -123,7 +124,7 @@ export async function renderVoiceover(userId, jobId, request) {
   } else {
     const listFile = path.join(dir, `${jobId}-list.txt`);
     await fsp.writeFile(listFile, parts.map((p) => `file '${p}'`).join('\n'));
-    await run('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', listFile, '-c', 'copy', outFile]);
+    await run(ffmpegPath, ['-y', '-f', 'concat', '-safe', '0', '-i', listFile, '-c', 'copy', outFile]);
     await Promise.all(parts.map((p) => fsp.unlink(p).catch(() => {})));
     await fsp.unlink(listFile).catch(() => {});
   }
@@ -154,7 +155,7 @@ export async function renderMusic(userId, jobId, request) {
   const mix = mood.freqs.map((_, i) => `[${i}:a]volume=0.22[a${i}]`).join(';');
   const labels = mood.freqs.map((_, i) => `[a${i}]`).join('');
   const filter = `${mix};${labels}amix=inputs=${mood.freqs.length}:duration=longest:dropout_transition=0,${mood.filter},afade=t=in:st=0:d=2,afade=t=out:st=${Math.max(0, seconds - 3)}:d=3`;
-  await run('ffmpeg', ['-y', ...inputs, '-filter_complex', filter, '-c:a', 'libmp3lame', '-q:a', '5', outFile]);
+  await run(ffmpegPath, ['-y', ...inputs, '-filter_complex', filter, '-c:a', 'libmp3lame', '-q:a', '5', outFile]);
   return { relPath: `${userId}/${jobId}.mp3`, url: `/media/${userId}/${jobId}.mp3` };
 }
 
