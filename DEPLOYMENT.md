@@ -130,3 +130,17 @@ account until verification succeeds. Options for the next run, in order:
 2. **Locked provider rows still render a greyed Save button.** It is `disabled` and does nothing; hiding it on `provider.disabled` cards is a one-line change in `public/js/views/settings.js`.
 3. **Static asset cache.** GitHub Pages sends `cache-control: max-age=600`, so a deploy can look unapplied in a browser that already loaded the modules. Verify UI changes in a fresh browser profile, or add a build stamp to `index.html` and the module URLs.
 4. **Test account on the live deployment:** `shaimaa@cinema.test` / `cinema12345`, 56 credits, one project `prj_cd90e69a-b4bc-4f30-b192-f0524f6ab346` with one real generated scene.
+
+## Cinematic upgrade (24 Dec, 20:28 EET) — shipped and verified
+
+- **Planner:** `server/planner.js` holds the whole control vocabulary (`STYLES`, `CAMERA_MOVES`, `GRADES`, `QUALITY`, `TRANSITIONS`, `SPEEDS`), `composePrompt`/`composeNegative` and `planScenes` (deterministic split of the script into N scenes with beats; no model call). `GET /api/capabilities` returns the controls plus the provider's honest limits; `POST /api/plan` returns scenes with composed prompts.
+- **Generate:** `POST /api/generate` accepts `style`, `cameraMove`, `quality`, composes the provider prompt in English (Arabic script is described, never sent raw — raw Arabic prompts make the Space return garbled on-screen text) and stores `composedPrompt`, `style`, `cameraMove`, `quality` on the scene. `markSceneFailed` moves a failed job's scene to `failed` and refunds, so nothing sits on `queued`.
+- **Export:** `public/js/webcodecs-export.js` paints every ready clip onto one canvas (speed as a real timeline op, crossfade between clips, grade applied as a CSS filter before encoding), and muxes H.264 + Opus with `mp4-muxer`.
+- **Verified on the live site** (project `prj_3c5c61ae-f26e-45d1-9ea2-35ce3416d831`, "حدّاد المدينة", 3 scenes): controls render (style 6, camera 7, quality 4, transition 2, speed 5), planner panel present, and the export button produced a 5,856,903-byte MP4 — H.264 1280x720 30fps 8.0 s, Opus 8.02 s, mean volume -18.5 dB, max -5.0 dB. Frames at 1 s and 7 s are two different scenes, so multi-scene muxing is exercised end to end.
+- **Provider truth (do not fake):** the free Space caps at 704x512 (standard) and 1088x832 (ultra), so the 4K option is an upscale, never true 4K generation; it is text-to-video with no reference image, so character consistency across scenes is impossible; motion is stylised, not photoreal. The app states each of these rather than silently downgrading.
+- **Scene 2 of the test project failed twice at the provider** ("no video was returned"); the app marked it failed and refunded. That is why the exported film is 2 scenes.
+- **Cache stamp:** `scripts/build-pages.mjs` stamps every module URL and `index.html`. If the live site shows an old stamp after a push, the Pages deployment has not propagated yet; rebuild + push again rather than debugging the UI.
+
+## Next up
+
+- Advanced social media video generator: 8 formats (TikTok, Reel, Short, long-form YouTube, ad, documentary, educational, cinematic story) as templates over these same pieces, 9:16 / 16:9 / 1:1, voices in Egyptian Arabic, MSA, Gulf Arabic and English, editable before export. Test what the free TTS actually produces for the Gulf voice and say plainly if it is only MSA.
