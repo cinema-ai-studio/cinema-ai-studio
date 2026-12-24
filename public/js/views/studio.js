@@ -5,6 +5,16 @@ import { t, localized } from '../i18n.js';
 import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js';
 import { state, navigate, refreshMe } from '../app.js';
 
+// Bundled CC0 music. The free serverless host cannot render music (no ffmpeg), so the app ships
+// a small library of public-domain tracks and mixes the chosen one in the browser export.
+// Sources and licence evidence: public/audio/LICENSES.md
+const MUSIC_LIBRARY = [
+  { file: 'Fantasy_Choir_1.mp3', en: 'Choir - cinematic swell', ar: 'كورال - تصعيد سينمائي' },
+  { file: 'ChoirChordsBassMaster.mp3', en: 'Choir and bass - documentary', ar: 'كورال وباس - وثائقي' },
+  { file: 'BattleLoop2.ogg', en: 'Percussion loop - action', ar: 'إيقاع - حركة' },
+  { file: 'Ancient_Power_Of_Serpents.ogg', en: 'Dark orchestral - drama', ar: 'أوركسترا داكنة - دراما' },
+];
+
 const STATUS_ALIAS = { succeeded: 'ready', running: 'running', queued: 'queued', failed: 'failed', canceled: 'failed', draft: 'draft', ready: 'ready' };
 const STATUS_LABEL = (status) => {
   const key = `studio.status.${STATUS_ALIAS[status] || 'draft'}`;
@@ -318,10 +328,13 @@ export async function renderStudio(ctx) {
         ${s.voiceUrl ? `<audio controls src="${esc(s.voiceUrl)}" style="width:100%"></audio>` : ''}
         <hr style="border-color:var(--line);width:100%" />
         <div class="field"><label class="label">${esc(t('studio.music'))}</label>
-          <select class="select" id="mood-select">${moods.map((m) => `<option value="${esc(m.id)}">${esc(m.label)}</option>`).join('')}</select></div>
+          <select class="select" id="music-track">
+            <option value="">${esc(localized({ ar: 'بدون موسيقى', en: 'No music' }))}</option>
+            ${MUSIC_LIBRARY.map((m) => `<option value="${esc(m.file)}" ${project.settings?.musicTrack === m.file ? 'selected' : ''}>${esc(localized({ ar: m.ar, en: m.en }))}</option>`).join('')}
+          </select></div>
         <div class="field"><label class="label">${esc(t('studio.musicVolume'))}</label>
           <input class="input" id="music-volume" type="range" min="0" max="1" step="0.02" value="${project.settings?.musicVolume ?? 0.18}" /></div>
-        <button class="btn" id="music-btn" style="width:100%">${esc(t('studio.makeMusic'))}</button>`;
+        <div class="hint" style="text-align:center">${esc(localized({ ar: 'موسيقى مجانية بترخيص CC0 بتتخلط في التصدير على جهازك.', en: 'CC0 music, mixed into the film during the browser export.' }))}</div>`;
     } else if (tab === 'subtitles') {
       body = `
         <p class="card-sub">${esc(t('studio.subtitlesHint'))}</p>
@@ -768,14 +781,12 @@ export async function renderStudio(ctx) {
         }
       };
     }
-    const musicBtn = document.getElementById('music-btn');
-    if (musicBtn) {
-      musicBtn.onclick = async () => {
+    const musicTrack = document.getElementById('music-track');
+    if (musicTrack) {
+      musicTrack.onchange = async () => {
+        project.settings = { ...(project.settings || {}), musicTrack: musicTrack.value || null };
         try {
-          await api.post('/api/music', { projectId, mood: document.getElementById('mood-select').value, duration: Math.round(totalDuration()) });
-          toast(t('toast.musicStarted'), 'ok');
-          await refresh();
-          startPolling();
+          await api.put(`/api/projects/${project.id}`, { settings: project.settings });
         } catch (err) {
           toast(err.message, 'error');
         }
@@ -837,8 +848,10 @@ export async function renderStudio(ctx) {
           const onProgress = (p) => {
             if (label && p.percent != null) label.textContent = `${t('studio.clientExporting')} ${p.percent}%`;
           };
+          const pickedTrack = document.getElementById('music-track')?.value || project?.settings?.musicTrack || '';
+          const pickedUrl = pickedTrack ? new URL(`audio/${pickedTrack}`, location.href).href : null;
           const audioOpts = {
-            musicUrl: musicAsset?.url || null,
+            musicUrl: pickedUrl || musicAsset?.url || null,
             musicVolume: Number(project?.settings?.musicVolume ?? 0.18),
           };
           // WebCodecs first: it muxes picture and sound into one MP4. MediaRecorder is the
