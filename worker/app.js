@@ -343,7 +343,19 @@ app.get('/media/:id', async (c) => {
   const row = await get(c.env, 'SELECT * FROM media WHERE id = ?', [c.req.param('id')]);
   if (!row) return c.text('Not found', 404);
   const bytes = Uint8Array.from(atob(row.b64), (ch) => ch.charCodeAt(0));
-  return new Response(bytes, { headers: { 'Content-Type': row.mime, 'Cache-Control': 'public, max-age=3600' } });
+  // Media is fetched cross-origin by the SPA (and by the browser export, which needs to read the
+  // audio into a WebAudio graph), so the response carries the CORS headers itself rather than
+  // relying on the middleware to merge them into a raw Response.
+  const cors = c.env.CORS_ORIGIN || '*';
+  return new Response(bytes, {
+    headers: {
+      'Content-Type': row.mime,
+      'Cache-Control': 'public, max-age=3600',
+      'Access-Control-Allow-Origin': cors,
+      'Access-Control-Allow-Credentials': 'true',
+      'Accept-Ranges': 'bytes',
+    },
+  });
 });
 
 app.post('/api/upload', async (c) => {

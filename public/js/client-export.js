@@ -110,8 +110,10 @@ export async function exportProject(scenes, opts = {}) {
         await Promise.race([audioCtx.resume(), waitFor(800)]);
       } catch { /* the click that started us usually covers this */ }
     }
-    audioDest = audioCtx.createMediaStreamDestination();
-    audioDest.stream.getAudioTracks().forEach((track) => stream.addTrack(track));
+    if (audioCtx.state === 'running') {
+      audioDest = audioCtx.createMediaStreamDestination();
+      audioDest.stream.getAudioTracks().forEach((track) => stream.addTrack(track));
+    }
   }
 
   const hookAudio = async (url, { loop = false, volume = 1 } = {}) => {
@@ -241,6 +243,7 @@ export async function exportProject(scenes, opts = {}) {
   }
 
   if (!drawn) throw new Error('no-frames-recorded');
+  if (!chunks.length) throw new Error('empty-recording');
 
   const blob = new Blob(chunks, { type: chosenMime });
   const seconds = Math.round((performance.now() - started) / 100) / 10;
