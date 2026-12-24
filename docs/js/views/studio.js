@@ -1,4 +1,5 @@
 import { api } from '../api.js';
+import { exportProject, exportSupported, downloadBlob } from '../client-export.js';
 import { t, localized } from '../i18n.js';
 import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js';
 import { state, navigate, refreshMe } from '../app.js';
@@ -309,6 +310,10 @@ export async function renderStudio(ctx) {
         <label style="display:flex;gap:8px;align-items:center;font-size:13px">
           <input type="checkbox" id="burn-subs" checked /> ${esc(t('studio.burnSubs'))}
         </label>
+        <button class="btn" id="client-export-btn" style="width:100%;margin-top:8px">
+          ${icons.film}<span>${esc(t('studio.clientExport'))}</span>
+        </button>
+        <p class="card-sub" style="margin:6px 0 0;font-size:12px">${esc(t('studio.clientExportHint'))}</p>
         <button class="btn primary" id="export-btn" style="width:100%" ${exportJob ? 'disabled' : ''}>
           ${icons.film}<span>${exportJob ? `${esc(t('studio.generating'))} ${exportJob.progress || 0}%` : esc(t('studio.export'))}</span>
         </button>
@@ -724,6 +729,43 @@ export async function renderStudio(ctx) {
         if (s) {
           s.speaker = speakerInput.value;
           scheduleSave();
+        }
+      };
+    }
+    const clientExportBtn = document.getElementById('client-export-btn');
+    if (clientExportBtn) {
+      if (!exportSupported()) {
+        clientExportBtn.disabled = true;
+        clientExportBtn.title = t('studio.clientExportUnsupported');
+      }
+      clientExportBtn.onclick = async () => {
+        const project = state.projects.find((p) => p.id === projectId) || currentProject;
+        const scenes = (project?.scenes || []).filter((sc) => sc.videoUrl).map((sc) => ({
+          id: sc.id, videoUrl: sc.videoUrl, duration: sc.duration,
+        }));
+        if (!scenes.length) {
+          toast(t('studio.clientExportNoScenes'), 'error');
+          return;
+        }
+        clientExportBtn.disabled = true;
+        const label = clientExportBtn.querySelector('span');
+        const original = label ? label.textContent : '';
+        try {
+          const result = await exportProject(scenes, {
+            width: 1280,
+            height: 720,
+            fps: 30,
+            onProgress: (p) => {
+              if (label && p.percent != null) label.textContent = `${t('studio.clientExporting')} ${p.percent}%`;
+            },
+          });
+          downloadBlob(result.blob, `${(project?.title || 'cinema').replace(/[^\w\u0600-\u06FF-]+/g, '-')}.${result.extension}`);
+          toast(t('studio.clientExportDone', { size: Math.round(result.bytes / 1024) }), 'ok');
+        } catch (err) {
+          toast(err.message, 'error');
+        } finally {
+          if (label) label.textContent = original;
+          clientExportBtn.disabled = false;
         }
       };
     }
