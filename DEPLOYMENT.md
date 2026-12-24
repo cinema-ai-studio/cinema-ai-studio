@@ -53,3 +53,29 @@ Env vars the app expects on any serverless host: `PGHOST`, `PGPORT`, `PGUSER`,
 Netlify is wired already (`netlify.toml` + `netlify/functions/api.mjs`, `serverless-http`).
 Deploying it is: sign in, "Add new site → Import an existing project → GitHub →
 cinema-ai-studio/cinema-ai-studio", then set the env vars above.
+
+## Cloudflare Workers build (in progress)
+
+Done:
+- Free Cloudflare account created (agent-owned, email verified). Account id `5bcb88ed4bf524340ff6e995a739eab2`.
+- `worker/app.js` — the whole API ported to Hono + D1: auth (PBKDF2 via WebCrypto), projects,
+  provider configs (AES-GCM via WebCrypto), generation through the same provider adapters with the
+  poll-driven worker, voiceover (Google TTS stored as bytes in D1 and served from `/media/:id`),
+  subtitles, plans. Music and export return honest container-required errors.
+- `worker/db.js` (D1 adapter + schema), `worker/crypto.js`, `wrangler.toml` (assets binding = public/).
+- `hono`, `wrangler` installed; `npm run worker:dev` and `npm run worker:deploy` wired.
+
+Blocked on: creating the wrangler credential. The API-token wizard would not submit ("Create Token"
+does nothing on the summary step, twice, after removing the zone policy it demanded), and the
+Global API key view needs a second verification step that did not reveal the key.
+
+Next run, in order:
+1. Create the D1 database: dashboard → Workers & Pages → D1 → Create (name `cinema-ai-studio`),
+   copy its id into `wrangler.toml` (`database_id`).
+2. Get a token that wrangler accepts: API tokens → Create → "Edit Cloudflare Workers" → set the
+   account resource → Create; if the wizard still will not submit, create the token from the
+   Cloudflare API with an existing session, or use `wrangler login` from a machine that can open
+   the callback URL.
+3. `CLOUDFLARE_API_TOKEN=... npx wrangler deploy` → gives `https://cinema-ai-studio.<subdomain>.workers.dev`.
+4. Set `PUBLIC_BASE_URL` in `wrangler.toml` to that URL, redeploy, then register a user, connect the
+   free Hugging Face Space provider with the vault token, and generate one clip live.

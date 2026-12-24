@@ -1,0 +1,17 @@
+name = "cinema-ai-studio"
+main = "worker/app.js"
+compatibility_date = "2025-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "cinema-ai-studio"
+database_id = "PLACEHOLDER"
+
+[vars]
+PUBLIC_BASE_URL = "https://cinema-ai-studio.workers.dev"
+POLL_WINDOW_MS = "6000"
