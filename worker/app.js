@@ -172,6 +172,9 @@ app.put('/api/providers/:id', async (c) => {
   if (!user) return;
   const entry = catalogEntry(c.req.param('id'));
   if (!entry) return err(c, 404, 'UNKNOWN_PROVIDER', 'Unknown provider.');
+  if (entry.disabled) {
+    return err(c, 409, 'PROVIDER_DISABLED', `${entry.name.en} is turned off on purpose: it has no free path, so it cannot be connected here.`, { reason: entry.disabledReason || null });
+  }
   const incoming = (await c.req.json().catch(() => ({}))).config || {};
   const existingRow = await get(c.env, 'SELECT * FROM provider_configs WHERE user_id = ? AND provider = ?', [user.id, entry.id]);
   const existing = existingRow ? (await decryptJson(existingRow.config_enc, secret(c.env))) || {} : {};

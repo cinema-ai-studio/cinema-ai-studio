@@ -16,6 +16,26 @@ export async function renderSettings(ctx) {
       <div class="grid" style="grid-template-columns:1fr;margin-top:16px">
         ${data.catalog.map((provider) => {
           const conf = configs.get(provider.id);
+          if (provider.disabled) {
+            return `
+          <article class="card provider-card is-off fade-in" data-provider="${esc(provider.id)}">
+            <div class="provider-head">
+              <div>
+                <div class="card-title">${esc(localized(provider.name))}
+                  <span class="tag red">${esc(t('settings.off'))}</span>
+                  ${provider.needsCard ? `<span class="tag amber">${esc(t('settings.needsCard'))}</span>` : ''}
+                </div>
+                <p class="card-sub">${esc(localized(provider.summary))}</p>
+              </div>
+              <div class="spacer"></div>
+              ${provider.docs ? `<a class="btn sm ghost" href="${esc(provider.docs)}" target="_blank" rel="noreferrer">${esc(t('settings.docs'))}</a>` : ''}
+            </div>
+            <div class="notice red" style="font-size:12px">${esc(localized(provider.disabledReason || provider.summary))}</div>
+            <div class="provider-actions">
+              <button class="btn sm" disabled>${esc(t('settings.connect'))}</button>
+            </div>
+          </article>`;
+          }
           const status = conf?.status || 'none';
           const tagClass = status === 'connected' ? 'green' : status === 'error' ? 'red' : 'amber';
           const tagLabel = status === 'connected' ? t('settings.connected') : status === 'error' ? t('settings.error') : conf ? t('settings.unverified') : t('settings.notConfigured');

@@ -216,6 +216,15 @@ app.get('/api/providers', requireUser, async (req, res) => {
 app.put('/api/providers/:id', requireUser, async (req, res) => {
   const entry = catalogEntry(req.params.id);
   if (!entry) return res.status(404).json({ error: { code: 'UNKNOWN_PROVIDER', message: 'Unknown provider.' } });
+  if (entry.disabled) {
+    return res.status(409).json({
+      error: {
+        code: 'PROVIDER_DISABLED',
+        message: `${entry.name.en} is turned off on purpose: it has no free path, so it cannot be connected here.`,
+        reason: entry.disabledReason || null,
+      },
+    });
+  }
   const incoming = req.body?.config || {};
   const existingRow = await get('SELECT * FROM provider_configs WHERE user_id = ? AND provider = ?', [req.user.id, entry.id]);
   const existing = existingRow ? decryptJson(existingRow.config_enc) || {} : {};

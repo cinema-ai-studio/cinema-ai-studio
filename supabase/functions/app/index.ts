@@ -16,6 +16,8 @@ function buildEnv() {
     APP_SECRET: Deno.env.get('APP_SECRET') || 'cinema-ai-studio-edge-secret',
     PUBLIC_BASE_URL: Deno.env.get('PUBLIC_BASE_URL') || '',
     POLL_WINDOW_MS: '6000',
+    CORS_ORIGIN: Deno.env.get('CORS_ORIGIN') || '',
+    CROSS_SITE: Deno.env.get('CROSS_SITE') || '',
   };
   return env;
 }
