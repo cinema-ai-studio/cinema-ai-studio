@@ -6,7 +6,7 @@ import { all, get, run, ensureSchema } from './db.js';
 import { hashPassword, verifyPassword, encryptJson, decryptJson, maskSecret, newId, randomToken } from './crypto.js';
 import { PROVIDER_CATALOG, catalogEntry, publicCatalog } from '../server/providers.js';
 import { TEMPLATES } from '../server/templates.js';
-import { FORMATS, VOICES, ASPECTS, planFormat } from '../server/formats.js';
+import { FORMATS, VOICES, ASPECTS, planFormat, translateToEnglish } from '../server/formats.js';
 import { STYLES, CAMERA_MOVES, GRADES, QUALITY, TRANSITIONS, SPEEDS, planScenes, composePrompt, composeNegative } from '../server/planner.js';
 import { cuesFromScenes, toSrt, toVtt } from '../server/subtitles.js';
 import { STATIC, TYPES } from './static-assets.js';
@@ -265,8 +265,28 @@ app.get('/api/projects', async (c) => {
 app.post('/api/projects', async (c) => {
   const user = await requireUser(c);
   if (!user) return;
-  const { title, aspect, template, locale } = await c.req.json().catch(() => ({}));
+  const { title, aspect, template, locale, scenes: planned } = await c.req.json().catch(() => ({}));
   const tpl = TEMPLATES.find((t) => t.id === template);
+  // A planned project (the social formats) arrives with its scenes already written.
+  if (Array.isArray(planned) && planned.length) {
+    const scenesFromPlan = planned.slice(0, 24).map((sc, i) => ({
+      id: newId('scn_'), order: i,
+      text: String(sc.narration || sc.text || '').slice(0, 600),
+      subtitle: String(sc.narration || sc.text || '').slice(0, 600),
+      duration: Math.min(20, Math.max(1, Number(sc.seconds) || 4)),
+      speaker: '', prompt: String(sc.visualPrompt || sc.prompt || '').slice(0, 1200),
+      status: 'draft',
+    }));
+    const planId = newId('prj_');
+    const planTs = nowIso();
+    await run(c.env, 'INSERT INTO projects (id, user_id, title, aspect, template, locale, scenes, settings, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)', [
+      planId, user.id, String(title || 'Untitled project').slice(0, 120),
+      aspect || '9:16', template || null, locale === 'en' ? 'en' : user.locale || 'ar',
+      JSON.stringify(scenesFromPlan), JSON.stringify({ musicVolume: 0.18, transitions: 'fade', format: template || null }), planTs, planTs,
+    ]);
+    const plannedRow = await get(c.env, 'SELECT * FROM projects WHERE id = ?', [planId]);
+    return json(c, { project: projectJson(plannedRow) });
+  }
   const scenes = tpl
     ? tpl.scenes.map((s, i) => ({
         id: newId('scn_'), order: i, text: s.text || '', subtitle: s.text || '', duration: s.duration || 4,
@@ -625,7 +645,16 @@ app.get('/api/formats', (c) =>
 
 app.post('/api/formats/plan', async (c) => {
   const body = await c.req.json().catch(() => ({}));
-  const plan = planFormat(body.topic, body.format, { aspect: body.aspect, voice: body.voice });
+  // The provider turns Arabic text in a prompt into garbled on-screen letters, so the topic is
+  // translated to English for the visual prompt while the narration stays in Arabic.
+  let topicEn = String(body.topicEnglish || '').trim();
+  if (!topicEn) {
+    // Google answers 429 to this host's egress, so translation is only a best effort here: the
+    // dialog asks for an English topic and the plan stays usable when it is missing.
+    try { topicEn = await translateToEnglish(body.topic); } catch { topicEn = ''; }
+    if (/[\u0600-\u06FF]/.test(topicEn)) topicEn = '';
+  }
+  const plan = planFormat(body.topic, body.format, { aspect: body.aspect, voice: body.voice, topicEnglish: topicEn });
   if (!plan) return err(c, 400, 'BAD_PLAN', 'A topic and a known format are required.');
   return json(c, { plan });
 });

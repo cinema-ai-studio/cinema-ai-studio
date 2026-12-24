@@ -251,11 +251,29 @@ function hash(str) {
   return h >>> 0;
 }
 
+// Free Google translate endpoint, the same service the voiceover already uses. Returns the input
+// unchanged when it fails, so a plan never dies because translation is down.
+export async function translateToEnglish(text) {
+  const clean = String(text || '').trim();
+  if (!clean) return '';
+  try {
+    const url = `https://translate.google.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=t&q=${encodeURIComponent(clean)}`;
+    const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124 Safari/537.36' } });
+    if (!res.ok) return clean;
+    const data = await res.json();
+    const out = Array.isArray(data) && Array.isArray(data[0]) ? data[0].map((part) => (Array.isArray(part) ? part[0] : '')).join('') : '';
+    return String(out || clean).trim();
+  } catch {
+    return clean;
+  }
+}
+
 export function getFormat(id) {
   return FORMATS.find((f) => f.id === id) || null;
 }
 
 export function planFormat(topic, formatId, opts = {}) {
+  const topicEn = String(opts.topicEnglish || '').trim();
   const format = getFormat(formatId);
   if (!format) return null;
   const clean = String(topic || '').trim();
@@ -272,7 +290,7 @@ export function planFormat(topic, formatId, opts = {}) {
       beatLabel: BEAT_AR[beat] || beat,
       narration: line,
       // English prompt: the provider returns clean frames for English text only.
-      visualPrompt: `${visual}, ${format.pace} pacing, shot for a ${format.name.en.toLowerCase()} video about ${clean}, vertical composition`.replace(
+      visualPrompt: `${visual}, ${format.pace} pacing, shot for a ${format.name.en.toLowerCase()} video about ${topicEn || 'the subject of the video'}, vertical composition`.replace(
         'vertical composition',
         aspect === '9:16' ? 'vertical 9:16 composition, subject centred' : aspect === '1:1' ? 'square 1:1 composition, subject centred' : 'widescreen 16:9 composition, cinematic framing',
       ),

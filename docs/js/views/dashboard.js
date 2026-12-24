@@ -1,7 +1,7 @@
-import { api } from '../api.js?v=my1xg2hc';
-import { t } from '../i18n.js?v=my1xg2hc';
-import { esc, icons, fmtDate, toast } from '../ui.js?v=my1xg2hc';
-import { createProjectDialog, state, navigate } from '../app.js?v=my1xg2hc';
+import { api } from '../api.js?v=my1xvwwu';
+import { t, localized } from '../i18n.js?v=my1xvwwu';
+import { esc, icons, fmtDate, toast, modal } from '../ui.js?v=my1xvwwu';
+import { createProjectDialog, state, navigate } from '../app.js?v=my1xvwwu';
 
 export async function renderDashboard(ctx) {
   const { view } = ctx;
@@ -17,6 +17,7 @@ export async function renderDashboard(ctx) {
       <p>${esc(t('dash.heroSub'))}</p>
       <div class="hero-actions">
         <button class="btn primary" id="hero-new">${icons.plus}<span>${esc(t('dash.newProject'))}</span></button>
+        <button class="btn" id="hero-topic">${icons.spark}<span>${esc(localized({ ar: 'فيديو من موضوع', en: 'Video from a topic' }))}</span></button>
         <button class="btn" id="hero-templates">${icons.templates}<span>${esc(t('dash.openTemplates'))}</span></button>
       </div>
     </section>
@@ -62,10 +63,84 @@ export async function renderDashboard(ctx) {
   view.querySelector('#hero-new').onclick = openNew;
   const emptyNew = view.querySelector('#empty-new');
   if (emptyNew) emptyNew.onclick = openNew;
+  view.querySelector('#hero-topic').onclick = () => topicDialog();
   view.querySelector('#hero-templates').onclick = () => navigate('/templates');
   const banner = view.querySelector('#banner-settings');
   if (banner) banner.onclick = () => navigate('/settings');
   view.querySelectorAll('.project-card').forEach((card) => {
     card.onclick = () => navigate(`/studio/${card.dataset.id}`);
   });
+}
+
+
+// Social formats: a topic becomes a planned project with scenes, beats and narration.
+async function topicDialog() {
+  const { formats, voices, aspects } = await api.get('/api/formats');
+  const isAr = (state.me?.locale || 'ar') === 'ar';
+  const nameOf = (n) => (isAr ? n.ar : n.en);
+  const wrap = document.createElement('div');
+  wrap.innerHTML = `
+    <div class="field"><label class="label">${esc(localized({ ar: 'الموضوع', en: 'Topic' }))}</label>
+      <input class="input" id="tp-topic" placeholder="${esc(localized({ ar: 'مثال: الذكاء الاصطناعي في التعليم', en: 'e.g. AI in education' }))}" /></div>
+    <div class="field"><label class="label">${esc(localized({ ar: 'الموضوع بالإنجليزي (اختياري، بيحسّن وصف الصورة)', en: 'Topic in English (optional, improves the shot descriptions)' }))}</label>
+      <input class="input" id="tp-topic-en" placeholder="AI in education" /></div>
+    <div class="field"><label class="label">${esc(localized({ ar: 'الشكل', en: 'Format' }))}</label>
+      <select class="select" id="tp-format">
+        ${formats.map((f) => `<option value="${esc(f.id)}" data-aspect="${esc(f.aspect)}" data-voice="${esc(f.voice)}">${esc(nameOf(f.name))} — ${esc(f.aspect)} · ${f.seconds}s</option>`).join('')}
+      </select></div>
+    <div class="field"><label class="label">${esc(localized({ ar: 'المقاس', en: 'Aspect' }))}</label>
+      <select class="select" id="tp-aspect">${aspects.map((a) => `<option value="${esc(a)}">${esc(a)}</option>`).join('')}</select></div>
+    <div class="field"><label class="label">${esc(localized({ ar: 'الصوت', en: 'Voice' }))}</label>
+      <select class="select" id="tp-voice">
+        ${voices.map((v) => `<option value="${esc(v.id)}" ${v.available ? '' : 'disabled'}>${esc(nameOf(v.label))}${v.available ? '' : ' — ' + esc(localized({ ar: 'غير متاح على الخطة المجانية', en: 'not available on the free plan' }))}</option>`).join('')}
+      </select></div>
+    <div class="hint">${esc(localized({ ar: 'الشكل بيحدد الخطّاف والإيقاع وبنية المشاهد. المشاهد بتتولّد واحدة واحدة بعد كده، وكل مشهد تقدر تعدّله.', en: 'The format sets the hook, pacing and scene structure. Scenes are generated one by one afterwards, and each one stays editable.' }))}</div>`;
+  const m = modal({
+    title: localized({ ar: 'فيديو من موضوع', en: 'Video from a topic' }),
+    body: wrap,
+    actions: [
+      { label: t('common.cancel'), kind: 'ghost' },
+      {
+        label: localized({ ar: 'خطّط المشاهد', en: 'Plan the scenes' }),
+        kind: 'primary',
+        onClick: async () => {
+          const topic = wrap.querySelector('#tp-topic').value.trim();
+          if (!topic) {
+            toast(localized({ ar: 'اكتب الموضوع الأول.', en: 'Write the topic first.' }), 'error');
+            return false;
+          }
+          const format = wrap.querySelector('#tp-format').value;
+          const aspect = wrap.querySelector('#tp-aspect').value;
+          const voice = wrap.querySelector('#tp-voice').value;
+          try {
+            const topicEnglish = wrap.querySelector('#tp-topic-en').value.trim();
+            const { plan } = await api.post('/api/formats/plan', { topic, topicEnglish, format, aspect, voice });
+            const { project } = await api.post('/api/projects', {
+              title: topic, aspect: plan.aspect, template: format, scenes: plan.scenes, locale: isAr ? 'ar' : 'en',
+            });
+            toast(localized({ ar: `اتخطط ${plan.scenes.length} مشاهد`, en: `${plan.scenes.length} scenes planned` }), 'ok');
+            navigate(`/studio/${project.id}`);
+          } catch (err) {
+            toast(err.message, 'error');
+            return false;
+          }
+          return true;
+        },
+      },
+    ],
+  });
+  const fmtSel = wrap.querySelector('#tp-format');
+  const applyDefaults = () => {
+    const opt = fmtSel.selectedOptions[0];
+    if (opt?.dataset.aspect) wrap.querySelector('#tp-aspect').value = opt.dataset.aspect;
+    if (opt?.dataset.voice) {
+      const v = wrap.querySelector('#tp-voice');
+      const target = [...v.options].find((o) => o.value === opt.dataset.voice && !o.disabled);
+      if (target) v.value = target.value;
+    }
+  };
+  fmtSel.onchange = applyDefaults;
+  applyDefaults();
+  setTimeout(() => wrap.querySelector('#tp-topic')?.focus(), 80);
+  return m;
 }
