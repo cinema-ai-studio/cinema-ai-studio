@@ -1,7 +1,7 @@
-import { api } from '../api.js?v=my1z22r1';
-import { t, localized } from '../i18n.js?v=my1z22r1';
-import { esc, icons, fmtDate, toast, modal } from '../ui.js?v=my1z22r1';
-import { createProjectDialog, state, navigate } from '../app.js?v=my1z22r1';
+import { api } from '../api.js?v=my1z3hyb';
+import { t, localized } from '../i18n.js?v=my1z3hyb';
+import { esc, icons, fmtDate, toast, modal } from '../ui.js?v=my1z3hyb';
+import { createProjectDialog, state, navigate } from '../app.js?v=my1z3hyb';
 
 export async function renderDashboard(ctx) {
   const { view } = ctx;
@@ -47,6 +47,7 @@ export async function renderDashboard(ctx) {
           { id: 'subs', icon: icons.globe, title: { ar: 'الترجمة المتزامنة', en: 'Synced subtitles' }, desc: { ar: 'ملف SRT/VTT حقيقي، أو حرق الترجمة على الفيديو.', en: 'A real SRT/VTT file, or burned into the picture.' }, ok: true },
           { id: 'music', icon: icons.spark, title: { ar: 'مكتبة الموسيقى', en: 'Music library' }, desc: { ar: 'موسيقى CC0 مع مستوي صوت، بتتخلط في التصدير.', en: 'CC0 music with a volume control, mixed in the export.' }, ok: true },
           { id: 'export', icon: icons.film, title: { ar: 'تصدير MP4', en: 'MP4 export' }, desc: { ar: '9:16 أو 16:9 أو 1:1، بانتقالات وتدريج وسرعة.', en: '9:16, 16:9 or 1:1, with transitions, grading and speed.' }, ok: true },
+          { id: 'longform', icon: icons.film, title: { ar: 'فيلم طويل', en: 'Long-form film' }, desc: { ar: 'الاختيارات والحساب الحقيقي: كام مشهد وكام كريدت ووقت الانتظار، واللي مش ممكن مقفول.', en: 'The real arithmetic: shots, credits and waiting time, with the impossible options locked.' }, ok: true },
           { id: 'director', icon: icons.spark, title: { ar: 'المخرج', en: 'Director' }, desc: { ar: 'فكرة → خطة مشاهد بلقطات وإضاءة وحركة، بثلاث مستويات خبرة.', en: 'An idea becomes a shot plan with lighting and movement, at three levels of detail.' }, ok: true },
           { id: 'ad', icon: icons.film, title: { ar: 'استوديو الإعلانات', en: 'Advertising studio' }, desc: { ar: 'صورة المنتج + وصف = إعلان من ٤ مشاهد، كل مشهد بيتحرك من الصورة.', en: 'Product image plus a description becomes a four-shot ad, each shot animated from the image.' }, ok: true },
           { id: 'projects', icon: icons.dashboard, title: { ar: 'المشاريع المحفوظة', en: 'Saved projects' }, desc: { ar: 'كل مشروع بيتحفظ ويتفتح تاني.', en: 'Every project is saved and reopens.' }, ok: true },
@@ -131,6 +132,7 @@ export async function renderDashboard(ctx) {
       const kind = btn.dataset.launch;
       if (kind === 'topic') return topicDialog();
       if (kind === 't2v' || kind === 'i2v') return createProjectDialog();
+      if (kind === 'longform') return longformDialog();
       if (kind === 'director') return directorDialog();
       if (kind === 'ad') return adDialog();
       if (kind === 'projects') { view.querySelector('#project-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
@@ -360,4 +362,31 @@ async function directorDialog() {
     wrap.querySelector('#dr-blurb').textContent = m ? (isAr ? m.blurb.ar : m.blurb.en) : '';
   };
   setTimeout(() => wrap.querySelector('#dr-idea')?.focus(), 80);
+}
+
+
+// Long-form: the honest arithmetic first. A runtime that the free provider cannot carry is shown
+// with its real numbers and disabled, instead of a button that would fail an hour later.
+async function longformDialog() {
+  const isAr = (state.me?.locale || 'ar') === 'ar';
+  const data = await api.get('/api/longform/options');
+  const wrap = document.createElement('div');
+  wrap.innerHTML = `
+    <div class="hint" style="margin-bottom:10px">${esc(localized({ ar: `المزوّد الحالي بيرجّع ${data.provider.clipSeconds} ثانية لكل مشهد، وعندك ${data.credits} كريدت.`, en: `The current provider returns about ${data.provider.clipSeconds} seconds per clip, and you have ${data.credits} credits.` }))}</div>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      ${data.options.map((o) => `
+        <div class="card" style="display:flex;align-items:center;gap:10px;padding:10px 12px;${o.feasible ? '' : 'opacity:.75'}">
+          <b style="min-width:64px">${o.minutes} ${esc(localized({ ar: 'دقيقة', en: 'min' }))}</b>
+          <span class="card-sub" style="margin:0;flex:1">${o.clips} ${esc(localized({ ar: 'مشهد', en: 'shots' }))} · ${o.credits} ${esc(localized({ ar: 'كريدت', en: 'credits' }))} · ${esc(localized({ ar: `حوالي ${o.providerMinutes} دقيقة انتظار`, en: `about ${o.providerMinutes} min of queueing` }))}</span>
+          <span class="tag ${o.feasible ? 'ok' : ''}">${o.feasible ? esc(localized({ ar: 'متاح', en: 'available' })) : esc(localized({ ar: 'مقفول', en: 'locked' }))}</span>
+        </div>
+        ${o.feasible ? '' : `<div class="hint" style="margin:-4px 0 4px 12px">${esc(o.reason ? (isAr ? o.reason.ar : o.reason.en) : '')}</div>`}
+      `).join('')}
+    </div>
+    <div class="hint" style="margin-top:10px">${esc(localized({ ar: 'المشاهد بتتحفظ واحدة واحدة، فلو وقفت تقدر تكمّل من آخر مشهد خلص. مفيش فيلم كامل بيتسلّم قبل ما الملف يتصدّر فعلاً.', en: 'Scenes are saved one at a time, so a stop can be resumed from the last finished shot. No film is called finished until the file has actually been exported.' }))}</div>`;
+  modal({
+    title: localized({ ar: 'فيلم طويل', en: 'Long-form film' }),
+    body: wrap,
+    actions: [{ label: t('common.close'), kind: 'primary' }],
+  });
 }

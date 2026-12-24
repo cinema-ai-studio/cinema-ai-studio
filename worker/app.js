@@ -682,6 +682,37 @@ app.post('/api/director/plan', async (c) => {
   return json(c, { plan, note });
 });
 
+// Long-form arithmetic, computed rather than promised: how many clips a runtime needs, what that
+// costs, and whether the connected provider can carry it at all.
+app.get('/api/longform/options', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  const row = await get(c.env, "SELECT provider FROM provider_configs WHERE user_id = ? AND status != 'disabled' ORDER BY created_at DESC LIMIT 1", [user.id]);
+  const provider = row?.provider || null;
+  const space = provider === 'huggingface_space';
+  const clipSeconds = space ? 4 : 6;          // what the free Space returns per job
+  const maxClipSeconds = space ? 10 : 30;     // hard ceiling per job on this provider
+  const perSecond = 2;                        // credits per second (CREDITS_PER_SECOND)
+  const clipCost = Math.max(2, Math.ceil(clipSeconds * perSecond));
+  const durations = [5, 10, 20, 30, 60];
+  const options = durations.map((minutes) => {
+    const clips = Math.ceil((minutes * 60) / clipSeconds);
+    const credits = clips * clipCost;
+    const providerMinutes = Math.round((clips * 45) / 60); // ~45 s of queue time per clip on the free Space
+    const feasible = !!provider && credits <= user.credits && clips <= 60;
+    let reason = null;
+    if (!provider) reason = { ar: 'مفيش مزوّد متصل.', en: 'No provider is connected.' };
+    else if (credits > user.credits) reason = { ar: `محتاج ${credits} كريدت وعندك ${user.credits}.`, en: `Needs ${credits} credits and you have ${user.credits}.` };
+    else if (clips > 60) reason = { ar: `${clips} مشهد مش عملي على مزوّد مجاني — الحصة اليومية مش هتكمّل.`, en: `${clips} shots is not workable on a free provider — the daily quota will not carry it.` };
+    return { minutes, clips, clipSeconds, credits, providerMinutes, feasible, reason };
+  });
+  return json(c, {
+    provider: { id: provider, clipSeconds, maxClipSeconds, note: space ? 'The free Space returns about 4 seconds per clip and needs roughly 45 seconds of queue time each.' : null },
+    credits: user.credits,
+    options,
+  });
+});
+
 // ---------------------------------------------------------------- misc
 
 app.get('/api/templates', (c) => json(c, { templates: TEMPLATES }));
