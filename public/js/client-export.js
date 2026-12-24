@@ -243,7 +243,17 @@ export async function exportProject(scenes, opts = {}) {
   }
 
   if (!drawn) throw new Error('no-frames-recorded');
-  if (!chunks.length) throw new Error('empty-recording');
+  if (!chunks.length) {
+    // Chrome can build an audio-capable recorder and then emit no data at all once an audio
+    // track from WebAudio is attached to a canvas stream. A film without sound beats no film,
+    // so retry once video-only and say plainly that the sound was left out.
+    if (opts.audio && !opts._retryWithoutAudio) {
+      const retry = await exportProject(scenes, { ...opts, audio: null, _retryWithoutAudio: true });
+      retry.audio = { ...retry.audio, dropped: true, failed: audioReport.failed };
+      return retry;
+    }
+    throw new Error('empty-recording');
+  }
 
   const blob = new Blob(chunks, { type: chosenMime });
   const seconds = Math.round((performance.now() - started) / 100) / 10;
