@@ -242,6 +242,9 @@ export async function renderStudio(ctx) {
   function inspectorHtml() {
     const s = scene();
     if (!s) return `<div class="card"><p class="card-sub">${esc(t('studio.noVideoYet'))}</p></div>`;
+    // A scene can arrive already set to image-to-video (the advertising studio attaches a product
+    // image to every shot), so the select follows the scene instead of the last thing she chose.
+    if (s.mode) mode = s.mode;
     const job = sceneJob(s.id);
     const lastJob = lastSceneJob(s.id);
     const cost = Math.max(2, Math.ceil((Number(s.duration) || 4) * 2));

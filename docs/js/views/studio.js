@@ -1,9 +1,9 @@
-import { api } from '../api.js?v=my1yg9kt';
-import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my1yg9kt';
-import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my1yg9kt';
-import { t, localized } from '../i18n.js?v=my1yg9kt';
-import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my1yg9kt';
-import { state, navigate, refreshMe } from '../app.js?v=my1yg9kt';
+import { api } from '../api.js?v=my1yhqre';
+import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my1yhqre';
+import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my1yhqre';
+import { t, localized } from '../i18n.js?v=my1yhqre';
+import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my1yhqre';
+import { state, navigate, refreshMe } from '../app.js?v=my1yhqre';
 
 // Bundled CC0 music. The free serverless host cannot render music (no ffmpeg), so the app ships
 // a small library of public-domain tracks and mixes the chosen one in the browser export.
@@ -242,6 +242,9 @@ export async function renderStudio(ctx) {
   function inspectorHtml() {
     const s = scene();
     if (!s) return `<div class="card"><p class="card-sub">${esc(t('studio.noVideoYet'))}</p></div>`;
+    // A scene can arrive already set to image-to-video (the advertising studio attaches a product
+    // image to every shot), so the select follows the scene instead of the last thing she chose.
+    if (s.mode) mode = s.mode;
     const job = sceneJob(s.id);
     const lastJob = lastSceneJob(s.id);
     const cost = Math.max(2, Math.ceil((Number(s.duration) || 4) * 2));
