@@ -144,3 +144,10 @@ account until verification succeeds. Options for the next run, in order:
 ## Next up
 
 - Advanced social media video generator: 8 formats (TikTok, Reel, Short, long-form YouTube, ad, documentary, educational, cinematic story) as templates over these same pieces, 9:16 / 16:9 / 1:1, voices in Egyptian Arabic, MSA, Gulf Arabic and English, editable before export. Test what the free TTS actually produces for the Gulf voice and say plainly if it is only MSA.
+
+## Gulf voice: what the free TTS actually does (tested 24 Dec, 20:28 EET)
+
+- The app's voiceover (`POST /api/voiceover`) uses Google's free translate_tts with `tl=ar` or `tl=en`. There is no regional accent control in that endpoint.
+- Tested directly: `tl=ar`, `tl=ar-AE`, `tl=ar-SA` and `tl=ar-EG` for the same sentence return **byte-identical audio** (md5 `2d292f10d712e772c3ccf7dc2cd84347`, 12,864 bytes, 1.61 s). Google ignores the region, so it cannot produce a Gulf or Egyptian accent — it is one MSA voice.
+- The free Microsoft Edge neural voices that *do* have real regional Arabic voices (`ar-AE-FatimaNeural`, `ar-SA-ZariyahNeural`, `ar-EG-SalmaNeural`) answer **HTTP 403 Forbidden** on the websocket handshake from this network, both with and without the `Sec-MS-GEC` token. Not usable as-is; worth one retest from the Supabase function's egress before ruling out.
+- Therefore the four voice options must be labelled honestly: Egyptian Arabic and Gulf Arabic are **not** available on the free plan. Either offer MSA only with that stated, or show the two accents as disabled rows with the reason, the same way Runway/Luma/Kling are shown.
