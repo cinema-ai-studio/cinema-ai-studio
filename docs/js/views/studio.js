@@ -1,9 +1,9 @@
-import { api } from '../api.js?v=my1y9kys';
-import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my1y9kys';
-import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my1y9kys';
-import { t, localized } from '../i18n.js?v=my1y9kys';
-import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my1y9kys';
-import { state, navigate, refreshMe } from '../app.js?v=my1y9kys';
+import { api } from '../api.js?v=my1yb2k9';
+import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my1yb2k9';
+import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my1yb2k9';
+import { t, localized } from '../i18n.js?v=my1yb2k9';
+import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my1yb2k9';
+import { state, navigate, refreshMe } from '../app.js?v=my1yb2k9';
 
 // Bundled CC0 music. The free serverless host cannot render music (no ffmpeg), so the app ships
 // a small library of public-domain tracks and mixes the chosen one in the browser export.
@@ -42,8 +42,8 @@ export async function renderStudio(ctx) {
   let jobs = [];
   let assets = [];
   let selectedId = null;
-  // The dashboard can open a specific tab: #/studio/<id>?tab=voice
-  const wantedTab = ((location.hash.split('?')[1] || '').match(/(?:^|&)tab=([a-z]+)/) || [])[1];
+  // The dashboard can open a specific tab: #/studio/<id>/voice
+  const wantedTab = (location.hash.replace(/^#/, '').split('/').filter(Boolean)[2] || '').toLowerCase();
   let tab = ['generate', 'voice', 'subtitles', 'export'].includes(wantedTab) ? wantedTab : 'generate';
   let mode = 'text2video';
   let pollTimer = null;

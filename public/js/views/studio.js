@@ -42,8 +42,8 @@ export async function renderStudio(ctx) {
   let jobs = [];
   let assets = [];
   let selectedId = null;
-  // The dashboard can open a specific tab: #/studio/<id>?tab=voice
-  const wantedTab = ((location.hash.split('?')[1] || '').match(/(?:^|&)tab=([a-z]+)/) || [])[1];
+  // The dashboard can open a specific tab: #/studio/<id>/voice
+  const wantedTab = (location.hash.replace(/^#/, '').split('/').filter(Boolean)[2] || '').toLowerCase();
   let tab = ['generate', 'voice', 'subtitles', 'export'].includes(wantedTab) ? wantedTab : 'generate';
   let mode = 'text2video';
   let pollTimer = null;

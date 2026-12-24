@@ -123,7 +123,7 @@ export async function renderDashboard(ctx) {
   const openStudio = (tab) => {
     const target = projects[0];
     if (!target) { createProjectDialog(); return; }
-    navigate(`/studio/${target.id}${tab ? `?tab=${tab}` : ''}`);
+    navigate(`/studio/${target.id}${tab ? `/${tab}` : ''}`);
   };
   view.querySelectorAll('[data-launch]').forEach((btn) => {
     btn.onclick = () => {

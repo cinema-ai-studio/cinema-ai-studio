@@ -1,7 +1,7 @@
-import { api } from '../api.js?v=my1y9kys';
-import { t, localized } from '../i18n.js?v=my1y9kys';
-import { esc, icons, fmtDate, toast, modal } from '../ui.js?v=my1y9kys';
-import { createProjectDialog, state, navigate } from '../app.js?v=my1y9kys';
+import { api } from '../api.js?v=my1yb2k9';
+import { t, localized } from '../i18n.js?v=my1yb2k9';
+import { esc, icons, fmtDate, toast, modal } from '../ui.js?v=my1yb2k9';
+import { createProjectDialog, state, navigate } from '../app.js?v=my1yb2k9';
 
 export async function renderDashboard(ctx) {
   const { view } = ctx;
@@ -123,7 +123,7 @@ export async function renderDashboard(ctx) {
   const openStudio = (tab) => {
     const target = projects[0];
     if (!target) { createProjectDialog(); return; }
-    navigate(`/studio/${target.id}${tab ? `?tab=${tab}` : ''}`);
+    navigate(`/studio/${target.id}${tab ? `/${tab}` : ''}`);
   };
   view.querySelectorAll('[data-launch]').forEach((btn) => {
     btn.onclick = () => {
