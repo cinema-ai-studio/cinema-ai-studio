@@ -684,6 +684,28 @@ async function finish(env, job, patch) {
   await run(env, `UPDATE jobs SET ${sets}, updated_at = ? WHERE id = ?`, [...fields.map((f) => patch[f]), nowIso(), job.id]);
 }
 
+// Copy a provider-hosted clip into our media table and return our own URL. Returns null when the
+// clip cannot be fetched or is too large, in which case the caller keeps the remote URL.
+async function persistVideo(env, job, remoteUrl) {
+  try {
+    const res = await fetch(remoteUrl, { headers: { 'User-Agent': 'CinemaAIStudio/1.0' } });
+    if (!res.ok) return null;
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (!bytes.length || bytes.length > 12000000) return null;
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+    const mediaId = newId('med_');
+    await run(env, 'INSERT INTO media (id, user_id, kind, mime, b64, created_at) VALUES (?,?,?,?,?,?)', [
+      mediaId, job.user_id, 'video', 'video/mp4', btoa(binary), nowIso(),
+    ]);
+    const base = (env.PUBLIC_BASE_URL || 'https://yphzkwtxsykkoremyhue.supabase.co/functions/v1/app').replace(/\/$/, '');
+    return `${base}/media/${mediaId}`;
+  } catch (e) {
+    console.error('[persistVideo]', e.message);
+    return null;
+  }
+}
+
 async function attachVideo(env, job, url) {
   const project = await get(env, 'SELECT * FROM projects WHERE id = ?', [job.project_id]);
   if (!project) return;
@@ -762,12 +784,16 @@ async function tick(env) {
         await finish(env, job, { status: 'failed', error_code: polled.errorCode || 'PROVIDER_ERROR', error: polled.error || 'The provider failed the generation.' });
         continue;
       }
-      await attachVideo(env, job, polled.videoUrl);
+      // The Space's file links stop working once its session ends ("File not allowed"), so copy the
+      // finished clip into our own storage before the scene points at it.
+      const stored = await persistVideo(env, job, polled.videoUrl);
+      const finalUrl = stored || polled.videoUrl;
+      await attachVideo(env, job, finalUrl);
       await run(env, 'INSERT INTO assets (id, user_id, project_id, scene_id, kind, path, url, meta, created_at) VALUES (?,?,?,?,?,?,?,?,?)', [
-        newId('ast_'), job.user_id, job.project_id, job.scene_id, 'video', null, polled.videoUrl,
-        JSON.stringify({ provider: job.provider, remote: true }), nowIso(),
+        newId('ast_'), job.user_id, job.project_id, job.scene_id, 'video', null, finalUrl,
+        JSON.stringify({ provider: job.provider, remote: !stored, sourceUrl: polled.videoUrl }), nowIso(),
       ]);
-      await finish(env, job, { status: 'succeeded', progress: 100, result: JSON.stringify({ videoUrl: polled.videoUrl, remote: true }) });
+      await finish(env, job, { status: 'succeeded', progress: 100, result: JSON.stringify({ videoUrl: finalUrl, remote: !stored, sourceUrl: polled.videoUrl }) });
     }
   } catch (e) {
     console.error('[tick]', e.message);

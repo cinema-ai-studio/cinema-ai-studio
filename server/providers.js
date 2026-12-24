@@ -443,8 +443,8 @@ export const PROVIDER_CATALOG = [
         required: false,
         secret: true,
         help: {
-          ar: 'التوكن المجاني بيرفع حصة الـ GPU ويقلل الانتظار. من غير توكن المساحات المجانية بترفض طلبات كتير.',
-          en: 'A free token raises the GPU quota and cuts the wait. Without one, free Spaces often refuse requests.',
+          ar: 'مش مطلوب. المساحة عامة والتطبيق بينادي عليها من غير توكن، لأن التوكن بيربط كل الطلبات بحصة الحساب اليومية وبعد ما تخلص كل الطلبات بترجع فاضية.',
+          en: 'Not needed. The Space is public and the app calls it anonymously: a token ties every request to that account\'s daily GPU quota, and once that runs out every job comes back empty.',
         },
       },
     ],
