@@ -131,7 +131,25 @@ export async function exportProject(scenes, opts = {}) {
     }
   };
 
-  const recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 });
+  // Chrome advertises some types in isTypeSupported that the native recorder then refuses to
+  // build (MP4 with AAC is the usual one). Try each candidate for real, keep the first that lives.
+  let recorder = null;
+  let chosenMime = mime;
+  for (const candidate of MIME_CANDIDATES) {
+    try {
+      if (!MediaRecorder.isTypeSupported(candidate)) continue;
+    } catch {
+      continue;
+    }
+    try {
+      recorder = new MediaRecorder(stream, { mimeType: candidate, videoBitsPerSecond: 6_000_000 });
+      chosenMime = candidate;
+      break;
+    } catch {
+      recorder = null;
+    }
+  }
+  if (!recorder) throw new Error('client-export-unsupported');
   const chunks = [];
   recorder.ondataavailable = (e) => {
     if (e.data && e.data.size) chunks.push(e.data);
@@ -223,10 +241,10 @@ export async function exportProject(scenes, opts = {}) {
 
   if (!drawn) throw new Error('no-frames-recorded');
 
-  const blob = new Blob(chunks, { type: mime });
+  const blob = new Blob(chunks, { type: chosenMime });
   const seconds = Math.round((performance.now() - started) / 100) / 10;
   onProgress({ phase: 'done', percent: 100 });
-  return { blob, mime, extension: extensionFor(mime), seconds, scenes: usable.length, bytes: blob.size, audio: audioReport };
+  return { blob, mime: chosenMime, extension: extensionFor(chosenMime), seconds, scenes: usable.length, bytes: blob.size, audio: audioReport };
 }
 
 export function downloadBlob(blob, filename) {
