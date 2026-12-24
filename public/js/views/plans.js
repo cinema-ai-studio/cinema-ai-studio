@@ -34,24 +34,25 @@ export async function renderPlans(ctx) {
       </div>
     </section>`;
 
+  const claim = document.getElementById('claim-credits');
+  if (claim) {
+    claim.onclick = async () => {
+      claim.disabled = true;
+      try {
+        const res = await api.post('/api/credits/claim', {});
+        toast(localized({ ar: `تم إضافة ${res.granted} كريدت`, en: `${res.granted} credits added` }), 'ok');
+        await refreshMe();
+        await renderPlans(ctx);
+      } catch (err) {
+        toast(err.message, 'error');
+        claim.disabled = false;
+      }
+    };
+  }
+
   view.querySelectorAll('[data-plan]').forEach((btn) => {
     btn.onclick = async () => {
       try {
-      const claim = document.getElementById('claim-credits');
-      if (claim) {
-        claim.onclick = async () => {
-          claim.disabled = true;
-          try {
-            const res = await api.post('/api/credits/claim', {});
-            toast(localized({ ar: `تم إضافة ${res.granted} كريدت`, en: `${res.granted} credits added` }), 'ok');
-            await refreshMe();
-            await renderPlans(ctx);
-          } catch (err) {
-            toast(err.message, 'error');
-            claim.disabled = false;
-          }
-        };
-      }
         await api.post(`/api/plans/${btn.dataset.plan}/upgrade`, {});
       } catch (err) {
         const { modal } = await import('../ui.js');
