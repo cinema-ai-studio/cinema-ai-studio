@@ -765,6 +765,7 @@ export async function renderStudio(ctx) {
           });
           downloadBlob(result.blob, `${(project?.title || 'cinema').replace(/[^\w\u0600-\u06FF-]+/g, '-')}.${result.extension}`);
           toast(t('studio.clientExportDone', { size: Math.round(result.bytes / 1024) }), 'ok');
+          if (result.audio?.dropped) toast(t('studio.clientExportNoAudio'), 'error');
         } catch (err) {
           toast(err.message, 'error');
         } finally {
