@@ -234,3 +234,10 @@ account until verification succeeds. Options for the next run, in order:
 | CogVideoX-Flash (Zhipu) | Yes, async `/videos/generations`, reachable (401 without a key) | Model is free (6 s, 480p/720p) but the key lives on Zhipu's platform with phone-gated signup; z.ai sells paid bundles | Rejected for now: signup needs a phone we cannot receive. |
 | Google Flow (her account) | No API, browser only | 50 credits/day, 10 s clips at 720p | Real capacity, but a separate browser route — not a button in the app. |
 | Other running Spaces | — | Only `multimodalart/wan2-1-fast` was live, image-to-video only (needs an input still) | Nothing to add. |
+
+## Character studio and the scene queue (24 Dec, 21:56 EET)
+
+- `characters` table (created by `worker/db.js`): one row per saved profile with `profile` JSON and an optional `ref_url`. `characterBlock()` in `worker/app.js` composes the fixed English block once; `POST /api/formats/plan` and `POST /api/director/plan` accept `characterId` and prepend that block **verbatim** to every scene prompt. Never paraphrase it per scene — that is what makes a character drift.
+- Both plan routes now call `requireUser`; they did not before, and the character lookup crashed them with a 500 when `user` was undefined.
+- Dashboard: 13 working cards including the character studio and the multitrack timeline; locked now holds only dubbing, accents, shorts from a long video, enhancement and true 4K.
+- Queue: the studio's "كمّل المشاهد الناقصة" walks the scenes without a clip, generates one at a time, saves after each, and stops with the failing scene named. It is a client-driven queue: nothing advances with the tab closed. A real background worker would need a cron hitting a tick endpoint (Supabase Cron or an external pinger) — not built.
