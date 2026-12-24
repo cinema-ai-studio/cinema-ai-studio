@@ -13,6 +13,27 @@ export const STYLES = [
     grade: 'cinematic',
   },
   {
+    id: 'youtube',
+    name: { ar: 'يوتيوب', en: 'YouTube' },
+    prompt: 'bright creator-style footage, clean key light, saturated but natural color, sharp focus, friendly framing, 4k detail',
+    negative: 'muddy shadows, dull color, film grain, vignette',
+    grade: 'vivid',
+  },
+  {
+    id: 'tiktok',
+    name: { ar: 'تيك توك وريلز', en: 'TikTok / Reels' },
+    prompt: 'punchy vertical social footage, ring-light key, crisp edges, bold contrast, close framing on the subject, high energy',
+    negative: 'flat lighting, wide empty frame, muted color, slow',
+    grade: 'warm',
+  },
+  {
+    id: 'historical',
+    name: { ar: 'حكي تاريخي', en: 'Historical storytelling' },
+    prompt: 'period drama still, warm oil-lamp light, textured costumes and stone, dust in the air, painterly composition, shallow focus',
+    negative: 'modern clothing, plastic textures, neon, contemporary signage',
+    grade: 'warm',
+  },
+  {
     id: 'documentary',
     name: { ar: 'وثائقي', en: 'Documentary' },
     prompt: 'documentary photography, natural available light, handheld realism, true-to-life color, candid framing',
