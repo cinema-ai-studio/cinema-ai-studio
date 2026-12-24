@@ -18,6 +18,7 @@
     "ffmpeg-static": "^5.2.0",
     "ffprobe-static": "^3.1.0",
     "hono": "^5.0.5",
+    "mp4-muxer": "^5.2.2",
     "pg": "^8.11.5",
     "serverless-http": "^3.2.0",
     "wrangler": "^4.177.0"

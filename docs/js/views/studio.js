@@ -1,8 +1,9 @@
-import { api } from '../api.js?v=my1ux7tn';
-import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my1ux7tn';
-import { t, localized } from '../i18n.js?v=my1ux7tn';
-import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my1ux7tn';
-import { state, navigate, refreshMe } from '../app.js?v=my1ux7tn';
+import { api } from '../api.js?v=my1v0joo';
+import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my1v0joo';
+import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my1v0joo';
+import { t, localized } from '../i18n.js?v=my1v0joo';
+import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my1v0joo';
+import { state, navigate, refreshMe } from '../app.js?v=my1v0joo';
 
 const STATUS_ALIAS = { succeeded: 'ready', running: 'running', queued: 'queued', failed: 'failed', canceled: 'failed', draft: 'draft', ready: 'ready' };
 const STATUS_LABEL = (status) => {
@@ -751,21 +752,33 @@ export async function renderStudio(ctx) {
         const label = clientExportBtn.querySelector('span');
         const original = label ? label.textContent : '';
         try {
-          const result = await exportProject(scenes, {
-            width: 1280,
-            height: 720,
-            fps: 30,
-            // Sound is off in the browser export for now: MediaRecorder builds an audio-capable
-            // file here but writes no audio track into it, and shipping a film that silently lost
-            // its voiceover is worse than shipping one that says it has no sound.
-            audio: null,
-            onProgress: (p) => {
-              if (label && p.percent != null) label.textContent = `${t('studio.clientExporting')} ${p.percent}%`;
-            },
-          });
+          const onProgress = (p) => {
+            if (label && p.percent != null) label.textContent = `${t('studio.clientExporting')} ${p.percent}%`;
+          };
+          const audioOpts = {
+            musicUrl: musicAsset?.url || null,
+            musicVolume: Number(project?.settings?.musicVolume ?? 0.18),
+          };
+          // WebCodecs first: it muxes picture and sound into one MP4. MediaRecorder is the
+          // fallback, and it cannot carry the audio track, so it renders picture only.
+          let result = null;
+          let path = 'webcodecs';
+          if (webcodecsSupported()) {
+            try {
+              result = await exportProjectMp4(scenes, { width: 1280, height: 720, fps: 30, audio: audioOpts, onProgress });
+            } catch (err) {
+              result = null;
+            }
+          }
+          if (!result) {
+            path = 'mediarecorder';
+            result = await exportProject(scenes, { width: 1280, height: 720, fps: 30, audio: null, onProgress });
+          }
+          window.__lastExportPath = path;
           downloadBlob(result.blob, `${(project?.title || 'cinema').replace(/[^\w\u0600-\u06FF-]+/g, '-')}.${result.extension}`);
           toast(t('studio.clientExportDone', { size: Math.round(result.bytes / 1024) }), 'ok');
           if (result.audio?.dropped) toast(t('studio.clientExportNoAudio'), 'error');
+          else if (result.audio?.failed?.length) toast(t('studio.clientExportPartialAudio'), 'error');
         } catch (err) {
           toast(err.message, 'error');
         } finally {

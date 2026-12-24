@@ -1,7 +1,7 @@
-import { api } from '../api.js?v=my1ux7tn';
-import { t, localized } from '../i18n.js?v=my1ux7tn';
-import { esc } from '../ui.js?v=my1ux7tn';
-import { state } from '../app.js?v=my1ux7tn';
+import { api } from '../api.js?v=my1v0joo';
+import { t, localized } from '../i18n.js?v=my1v0joo';
+import { esc } from '../ui.js?v=my1v0joo';
+import { state } from '../app.js?v=my1v0joo';
 
 export async function renderPlans(ctx) {
   const { view } = ctx;
