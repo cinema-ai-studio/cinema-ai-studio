@@ -176,3 +176,8 @@ account until verification succeeds. Options for the next run, in order:
 1. Formats UI: pick format, topic, aspect, voice, review/edit scenes, export. Translate the topic to English before it enters the provider prompt (Arabic in a prompt gives garbled on-screen text).
 2. Per-scene stills, only once image-to-video is proven end to end through the site UI.
 3. The end-to-end vertical demo from a topic, downloaded through the real button.
+
+## Free credits (24 Dec, 21:02 EET)
+
+- `POST /api/credits/claim` grants 60 credits once every 30 days, recorded in `credit_ledger` as `monthly-grant`; a second claim in the window is refused with the renewal date. The plans page has the button; the handler is attached at page level (it was first pasted inside the upgrade handler and never ran — that is the trap with this file).
+- `shaimaa@cinema.test` is at 64 credits. `demo2@cinema.test` at 116 (both claimed). The browser session on the live site may be logged in as demo2; log out to see her account.
