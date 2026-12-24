@@ -1,0 +1,779 @@
+import { api } from '../api.js';
+import { t, localized } from '../i18n.js';
+import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js';
+import { state, navigate, refreshMe } from '../app.js';
+
+const STATUS_LABEL = (status) => {
+  const key = `studio.status.${status || 'draft'}`;
+  return t(key);
+};
+
+export async function renderStudio(ctx) {
+  const { view, route } = ctx;
+  const projectId = route.id;
+  let project = null;
+  let jobs = [];
+  let assets = [];
+  let selectedId = null;
+  let tab = 'generate';
+  let mode = 'text2video';
+  let pollTimer = null;
+  let saveTimer = null;
+  let lastStatuses = '';
+  let playAllIndex = -1;
+
+  const voices = (await api.get('/api/voices')).voices;
+  const moods = (await api.get('/api/moods')).moods;
+
+  async function load() {
+    const data = await api.get(`/api/projects/${projectId}`);
+    project = data.project;
+    jobs = data.jobs;
+    assets = data.assets;
+    if (!selectedId || !project.scenes.find((s) => s.id === selectedId)) {
+      selectedId = project.scenes[0]?.id || null;
+    }
+    await refreshMe();
+  }
+
+  await load();
+  const hasProvider = (state.providers.connected || []).length > 0;
+  const connectedNames = (state.providers.configs || []).filter((c) => c.status === 'connected' || state.providers.connected.includes(c.provider));
+
+  function scene() {
+    return project.scenes.find((s) => s.id === selectedId) || null;
+  }
+
+  function totalDuration() {
+    return project.scenes.reduce((acc, s) => acc + (Number(s.duration) || 0), 0);
+  }
+
+  function activeJobs() {
+    return jobs.filter((j) => j.status === 'queued' || j.status === 'running');
+  }
+
+  function sceneJob(sceneId) {
+    return jobs.find((j) => j.sceneId === sceneId && (j.status === 'queued' || j.status === 'running'));
+  }
+
+  function lastSceneJob(sceneId) {
+    return jobs.find((j) => j.sceneId === sceneId);
+  }
+
+  async function save(extra = {}) {
+    const payload = {
+      title: project.title,
+      aspect: project.aspect,
+      scenes: project.scenes,
+      settings: project.settings,
+      ...extra,
+    };
+    const res = await api.put(`/api/projects/${projectId}`, payload);
+    project = res.project;
+  }
+
+  function scheduleSave() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      save().catch((err) => toast(err.message, 'error'));
+    }, 800);
+  }
+
+  function startPolling() {
+    clearInterval(pollTimer);
+    pollTimer = setInterval(async () => {
+      try {
+        const data = await api.get(`/api/projects/${projectId}`);
+        const before = JSON.stringify(jobs.map((j) => `${j.id}:${j.status}:${j.progress}`));
+        project = data.project;
+        jobs = data.jobs;
+        assets = data.assets;
+        const after = JSON.stringify(jobs.map((j) => `${j.id}:${j.status}:${j.progress}`));
+        if (before !== after) {
+          await refreshMe();
+          draw();
+        }
+        if (!activeJobs().length) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+          draw();
+        }
+      } catch (err) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    }, 3500);
+  }
+
+  function ensurePolling() {
+    if (!pollTimer && activeJobs().length) startPolling();
+  }
+
+  // ---------------------------------------------------------------- drawing
+
+  function sceneItem(s, index) {
+    const job = sceneJob(s.id);
+    const st = job ? job.status : s.status || (s.videoAssetId ? 'ready' : 'draft');
+    const words = (s.text || s.prompt || '').trim().slice(0, 46) || t('studio.status.draft');
+    return `
+      <div class="scene-item ${s.id === selectedId ? 'active' : ''}" data-scene="${esc(s.id)}" draggable="true">
+        <div class="scene-num">${index + 1}</div>
+        <div style="min-width:0">
+          <h5>${esc(words)}</h5>
+          <small>${s.duration || 4}${esc(t('common.seconds'))} · ${esc(STATUS_LABEL(st))}${job ? ` · ${job.progress || 0}%` : ''}</small>
+        </div>
+      </div>`;
+  }
+
+  function playerHtml() {
+    const s = scene();
+    const job = s ? sceneJob(s.id) : null;
+    return `
+      <div class="player" data-aspect="${esc(project.aspect)}" id="player">
+        ${s?.videoUrl ? `<video id="video" src="${esc(s.videoUrl)}" playsinline preload="metadata" ${s.voiceUrl ? '' : ''}></video>` : ''}
+        <div class="stage-empty" ${s?.videoUrl ? 'hidden' : ''}>
+          ${job ? `<div style="font-size:22px;font-weight:800">${job.progress || 0}%</div><div>${esc(t('studio.generating'))}</div>` : `<b>${esc(t('studio.noVideoYet'))}</b><span>${esc(t('studio.noVideoYetSub'))}</span>`}
+        </div>
+        <div class="subtitle-overlay" id="subtitle-overlay" hidden></div>
+      </div>
+      <div class="player-controls">
+        <button class="icon-btn" id="play-btn">${icons.play}</button>
+        <div class="scrub" id="scrub"><i style="width:0%"></i><b style="inset-inline-start:0%"></b></div>
+        <span class="timecode" id="timecode">0:00 / ${fmtDuration(s?.duration || 4)}</span>
+        <button class="btn sm ghost" id="play-all">${esc(t('studio.playAll'))}</button>
+      </div>`;
+  }
+
+  function timelineHtml() {
+    const videoClips = project.scenes
+      .map((s, i) => {
+        const job = sceneJob(s.id);
+        return `<div class="clip ${s.id === selectedId ? 'selected' : ''}" data-clip="${esc(s.id)}" draggable="true"
+          style="width:${Math.max(62, (Number(s.duration) || 4) * 20)}px">
+          <b>${i + 1}. ${esc((s.text || s.prompt || '').slice(0, 18) || '—')}</b>
+          <span>${s.duration || 4}${esc(t('common.seconds'))}${job ? ` · ${job.progress || 0}%` : s.videoAssetId ? ' · ✓' : ''}</span>
+        </div>`;
+      })
+      .join('');
+    const voiceClips = project.scenes
+      .map((s, i) =>
+        s.voiceUrl
+          ? `<div class="clip audio" data-clip="${esc(s.id)}" style="width:${Math.max(62, (Number(s.duration) || 4) * 20)}px">
+              <b>${i + 1}. ${esc(t('studio.voiceTrack'))}</b><span>${s.voiceDurationMs ? fmtDuration(s.voiceDurationMs / 1000) : ''}</span></div>`
+          : ''
+      )
+      .join('');
+    const music = assets.find((a) => a.kind === 'music');
+    const exportsList = assets.filter((a) => a.kind === 'export');
+    return `
+      <div class="timeline">
+        <div class="timeline-head">
+          <h4>${esc(t('studio.timeline'))}</h4>
+          <span class="tag violet">${fmtDuration(totalDuration())}</span>
+          <div class="spacer" style="flex:1"></div>
+          <button class="btn sm ghost" id="add-scene">${icons.plus}<span>${esc(t('studio.addScene'))}</span></button>
+        </div>
+        <div class="tracks">
+          <div class="track">
+            <div class="track-label">${esc(t('studio.videoTrack'))}</div>
+            <div class="track-lane" id="video-lane">${videoClips || `<span class="hint" style="padding:10px">${esc(t('studio.noVideoYet'))}</span>`}</div>
+          </div>
+          <div class="track">
+            <div class="track-label">${esc(t('studio.voiceTrack'))}</div>
+            <div class="track-lane" id="voice-lane">${voiceClips || `<span class="hint" style="padding:10px">—</span>`}</div>
+          </div>
+          <div class="track">
+            <div class="track-label">${esc(t('studio.musicTrack'))}</div>
+            <div class="track-lane" id="music-lane">${
+              music
+                ? `<div class="clip music" style="width:100%"><b>${esc(music.meta?.mood || 'music')}</b><span>${esc(t('studio.musicTrack'))}</span></div>`
+                : `<span class="hint" style="padding:10px">—</span>`
+            }</div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function providerNotice() {
+    return `
+      <div class="notice">
+        <b>${esc(t('studio.noProviderTitle'))}</b>
+        <div>${esc(t('studio.noProviderBody'))}</div>
+        <div>${esc(t('studio.noProviderMissing'))}
+          <ul><li>${esc(localized({ ar: 'مزوّد فيديو (مساحة Hugging Face المجانية، Replicate، fal.ai، Google Veo، أو مزوّد مخصص)', en: 'A video provider (free Hugging Face Space, Replicate, fal.ai, Google Veo, or a custom endpoint)' }))}</li>
+          <li>${esc(localized({ ar: 'مفتاح API محفوظ للمزوّد', en: 'A saved API key or token for it' }))}</li></ul>
+        </div>
+        <button class="btn sm" id="go-settings">${esc(t('studio.openProviderSettings'))}</button>
+      </div>`;
+  }
+
+  function inspectorHtml() {
+    const s = scene();
+    if (!s) return `<div class="card"><p class="card-sub">${esc(t('studio.noVideoYet'))}</p></div>`;
+    const job = sceneJob(s.id);
+    const lastJob = lastSceneJob(s.id);
+    const cost = Math.max(2, Math.ceil((Number(s.duration) || 4) * 2));
+    const tabs = `
+      <div class="tabs">
+        ${['generate', 'voice', 'subtitles', 'export']
+          .map((id) => `<button class="tab ${tab === id ? 'active' : ''}" data-tab="${id}">${esc(t(`studio.tab.${id}`))}</button>`)
+          .join('')}
+      </div>`;
+
+    let body = '';
+    if (tab === 'generate') {
+      body = `
+        ${hasProvider ? '' : providerNotice()}
+        <div class="field"><label class="label">${esc(t('studio.mode'))}</label>
+          <select class="select" id="mode-select">
+            <option value="text2video" ${mode === 'text2video' ? 'selected' : ''}>${esc(t('studio.mode.text'))}</option>
+            <option value="image2video" ${mode === 'image2video' ? 'selected' : ''}>${esc(t('studio.mode.image'))}</option>
+          </select>
+        </div>
+        <div class="field"><label class="label">${esc(t('studio.prompt'))}</label>
+          <textarea class="textarea" id="prompt-input" placeholder="${esc(t('studio.promptHint'))}">${esc(s.prompt || s.text || '')}</textarea>
+          <span class="hint">${esc(t('studio.promptHint'))}</span>
+        </div>
+        <div class="field"><label class="label">${esc(t('studio.negative'))}</label>
+          <input class="input" id="negative-input" value="${esc(s.negativePrompt || '')}" />
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <div class="field"><label class="label">${esc(t('studio.duration'))}</label>
+            <input class="input" id="duration-input" type="number" min="1" max="10" step="1" value="${s.duration || 4}" /></div>
+          <div class="field"><label class="label">${esc(t('studio.resolution'))}</label>
+            <select class="select" id="resolution-select">
+              <option value="720p">720p</option><option value="1080p">1080p</option><option value="4k">4K</option>
+            </select></div>
+        </div>
+        ${
+          mode === 'image2video'
+            ? `<div class="field"><label class="label">${esc(t('studio.image'))}</label>
+                <input type="file" id="image-input" accept="image/*" class="input" />
+                ${s.imageUrl ? `<img src="${esc(s.imageUrl)}" style="width:100%;border-radius:10px;margin-top:8px" />` : ''}
+              </div>`
+            : ''
+        }
+        <button class="btn primary" id="generate-btn" style="width:100%" ${job ? 'disabled' : ''}>
+          ${icons.spark}<span>${job ? `${esc(t('studio.generating'))} ${job.progress || 0}%` : esc(t('studio.generate'))}</span>
+        </button>
+        <div class="hint" style="text-align:center">${esc(t('studio.cost', { n: cost }))} · ${state.me?.credits ?? 0} ${esc(t('common.credits'))}</div>
+        ${
+          job
+            ? `<div class="job-row"><div class="top"><span class="tag blue">${esc(STATUS_LABEL(job.status))}</span><div class="spacer"></div><span class="timecode">${job.progress || 0}%</span></div>
+                <div class="progress"><i style="width:${job.progress || 0}%"></i></div>
+                <button class="btn sm ghost" data-cancel="${esc(job.id)}">${esc(t('studio.cancel'))}</button></div>`
+            : ''
+        }
+        ${
+          lastJob && lastJob.status === 'failed'
+            ? `<div class="notice red"><b>${esc(lastJob.errorCode || 'ERROR')}</b><div>${esc(lastJob.error || '')}</div></div>`
+            : ''
+        }`;
+    } else if (tab === 'voice') {
+      body = `
+        <div class="field"><label class="label">${esc(t('studio.voiceText'))}</label>
+          <textarea class="textarea" id="voice-text">${esc(s.text || '')}</textarea></div>
+        <div class="field"><label class="label">${esc(t('studio.voice'))}</label>
+          <select class="select" id="voice-select">
+            ${voices.map((v) => `<option value="${esc(v.id)}">${esc(v.label)}</option>`).join('')}
+          </select></div>
+        <button class="btn primary" id="voice-btn" style="width:100%">${icons.spark}<span>${esc(t('studio.makeVoice'))}</span></button>
+        <div class="hint" style="text-align:center">${esc(t('studio.voiceCost'))}</div>
+        ${s.voiceUrl ? `<audio controls src="${esc(s.voiceUrl)}" style="width:100%"></audio>` : ''}
+        <hr style="border-color:var(--line);width:100%" />
+        <div class="field"><label class="label">${esc(t('studio.music'))}</label>
+          <select class="select" id="mood-select">${moods.map((m) => `<option value="${esc(m.id)}">${esc(m.label)}</option>`).join('')}</select></div>
+        <div class="field"><label class="label">${esc(t('studio.musicVolume'))}</label>
+          <input class="input" id="music-volume" type="range" min="0" max="1" step="0.02" value="${project.settings?.musicVolume ?? 0.18}" /></div>
+        <button class="btn" id="music-btn" style="width:100%">${esc(t('studio.makeMusic'))}</button>`;
+    } else if (tab === 'subtitles') {
+      body = `
+        <p class="card-sub">${esc(t('studio.subtitlesHint'))}</p>
+        <div class="field"><label class="label">${esc(t('studio.subtitleText'))}</label>
+          <textarea class="textarea" id="subtitle-input">${esc(s.subtitle ?? s.text ?? '')}</textarea></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <a class="btn sm" href="/api/projects/${esc(project.id)}/subtitles?format=srt">${esc(t('studio.downloadSrt'))}</a>
+          <a class="btn sm" href="/api/projects/${esc(project.id)}/subtitles?format=vtt">${esc(t('studio.downloadVtt'))}</a>
+        </div>
+        <div class="hint">RTL · ${project.scenes.length} ${esc(t('project.scenes', { n: '' }))}</div>`;
+    } else {
+      const exportsList = assets.filter((a) => a.kind === 'export');
+      const exportJob = jobs.find((j) => j.type === 'export' && (j.status === 'queued' || j.status === 'running'));
+      body = `
+        <p class="card-sub">${esc(t('studio.exportHint'))}</p>
+        <div class="field"><label class="label">${esc(t('studio.exportRes'))}</label>
+          <select class="select" id="export-res">
+            <option value="720p">720p</option><option value="1080p">1080p</option><option value="4k">4K</option>
+          </select></div>
+        <label style="display:flex;gap:8px;align-items:center;font-size:13px">
+          <input type="checkbox" id="burn-subs" checked /> ${esc(t('studio.burnSubs'))}
+        </label>
+        <button class="btn primary" id="export-btn" style="width:100%" ${exportJob ? 'disabled' : ''}>
+          ${icons.film}<span>${exportJob ? `${esc(t('studio.generating'))} ${exportJob.progress || 0}%` : esc(t('studio.export'))}</span>
+        </button>
+        ${exportJob ? `<div class="job-row"><div class="progress"><i style="width:${exportJob.progress || 0}%"></i></div></div>` : ''}
+        ${
+          exportsList.length
+            ? `<div class="field"><label class="label">${esc(t('studio.exports'))}</label>
+                ${exportsList
+                  .map((a) => `<a class="btn sm" href="${esc(a.url)}" download>${esc(a.url.split('/').pop())}</a>`)
+                  .join('<div style="height:6px"></div>')}
+              </div>`
+            : ''
+        }`;
+    }
+
+    return `
+      <div class="card inspector">
+        <div class="card-title">${esc(t('studio.scene', { n: project.scenes.findIndex((x) => x.id === s.id) + 1 }))}
+          <div class="spacer" style="flex:1"></div>
+          ${statusTag(job ? job.status : s.status || (s.videoAssetId ? 'ready' : 'draft'), STATUS_LABEL(job ? job.status : s.status || (s.videoAssetId ? 'ready' : 'draft')))}
+        </div>
+        ${tabs}
+        <div style="display:grid;gap:10px">${body}</div>
+        <div class="field" style="margin-top:6px"><label class="label">${esc(t('studio.speaker'))}</label>
+          <input class="input" id="speaker-input" value="${esc(s.speaker || '')}" /></div>
+        <button class="btn sm ghost" id="delete-scene" style="justify-self:start">${esc(t('studio.deleteScene'))}</button>
+      </div>`;
+  }
+
+  function jobsHtml() {
+    if (!jobs.length) return '';
+    return `
+      <div class="card">
+        <div class="card-title">${esc(t('studio.jobs'))}</div>
+        <div style="display:grid;gap:8px">
+          ${jobs
+            .slice(0, 5)
+            .map(
+              (j) => `<div class="job-row">
+                <div class="top">
+                  <span class="tag ${j.status === 'succeeded' ? 'green' : j.status === 'failed' ? 'red' : 'blue'}">${esc(STATUS_LABEL(j.status))}</span>
+                  <span class="hint">${esc(j.type)}${j.provider ? ` · ${esc(j.provider)}` : ''}</span>
+                  <div class="spacer"></div>
+                  <span class="timecode">${j.progress || 0}%</span>
+                </div>
+                ${j.error ? `<div class="hint" style="color:#fca5a5">${esc(j.error)}</div>` : ''}
+                <div class="progress"><i style="width:${j.progress || 0}%"></i></div>
+              </div>`
+            )
+            .join('')}
+        </div>
+      </div>`;
+  }
+
+  function draw() {
+    const playerState = capturePlayerState();
+    view.innerHTML = `
+      <div class="studio">
+        <section class="card" style="display:grid;gap:12px;align-content:start">
+          <div style="display:flex;align-items:center;gap:8px">
+            <input class="input" id="title-input" value="${esc(project.title)}" style="font-weight:700" />
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <span class="tag violet">${esc(project.aspect)}</span>
+            <span class="tag blue">${fmtDuration(totalDuration())}</span>
+            <span class="tag">${esc(t('project.scenes', { n: project.scenes.length }))}</span>
+          </div>
+          <div class="scene-list" id="scene-list">
+            ${project.scenes.map((s, i) => sceneItem(s, i)).join('')}
+          </div>
+          <button class="btn sm" id="add-scene-2">${icons.plus}<span>${esc(t('studio.addScene'))}</span></button>
+          <div class="hint">${esc(t('settings.encrypted'))}</div>
+        </section>
+
+        <section class="stage">
+          ${playerHtml()}
+          ${timelineHtml()}
+          ${jobsHtml()}
+        </section>
+
+        <aside class="inspector" id="inspector">
+          ${inspectorHtml()}
+        </aside>
+      </div>`;
+
+    bind();
+    restorePlayerState(playerState);
+    ensurePolling();
+  }
+
+  function capturePlayerState() {
+    const video = document.getElementById('video');
+    if (!video) return null;
+    return { time: video.currentTime, paused: video.paused };
+  }
+
+  function restorePlayerState(snap) {
+    const video = document.getElementById('video');
+    if (!video || !snap) return;
+    try {
+      video.currentTime = Math.min(snap.time || 0, video.duration || snap.time || 0);
+    } catch {}
+    if (!snap.paused) video.play().catch(() => {});
+    wirePlayer();
+  }
+
+  function wirePlayer() {
+    const video = document.getElementById('video');
+    const playBtn = document.getElementById('play-btn');
+    const scrub = document.getElementById('scrub');
+    const timecode = document.getElementById('timecode');
+    const overlay = document.getElementById('subtitle-overlay');
+    const s = scene();
+    if (!playBtn) return;
+    const updateOverlay = () => {
+      if (!overlay) return;
+      const text = (s?.subtitle ?? s?.text ?? '').trim();
+      if (text && video && !video.paused) {
+        overlay.hidden = false;
+        overlay.textContent = text;
+        overlay.dir = (project.locale || 'ar') === 'ar' ? 'rtl' : 'ltr';
+      } else if (overlay) {
+        overlay.hidden = true;
+      }
+    };
+    const sync = () => {
+      if (!video) return;
+      const dur = video.duration || Number(s?.duration) || 4;
+      const pct = Math.min(100, (video.currentTime / dur) * 100);
+      if (scrub) {
+        scrub.querySelector('i').style.width = `${pct}%`;
+        scrub.querySelector('b').style.insetInlineStart = `${pct}%`;
+      }
+      if (timecode) timecode.textContent = `${fmtDuration(video.currentTime)} / ${fmtDuration(dur)}`;
+    };
+    playBtn.onclick = () => {
+      if (!video) return;
+      if (video.paused) video.play().catch(() => {});
+      else video.pause();
+    };
+    if (video) {
+      video.onplay = () => {
+        playBtn.innerHTML = icons.pause;
+        updateOverlay();
+      };
+      video.onpause = () => {
+        playBtn.innerHTML = icons.play;
+        updateOverlay();
+      };
+      video.ontimeupdate = () => {
+        sync();
+        updateOverlay();
+      };
+      video.onended = () => {
+        if (playAllIndex >= 0) playNext();
+      };
+      sync();
+    }
+    if (scrub && video) {
+      scrub.onclick = (event) => {
+        const rect = scrub.getBoundingClientRect();
+        const rtl = document.documentElement.dir === 'rtl';
+        const ratio = rtl ? (rect.right - event.clientX) / rect.width : (event.clientX - rect.left) / rect.width;
+        video.currentTime = Math.max(0, Math.min(1, ratio)) * (video.duration || 0);
+      };
+    }
+    const playAllBtn = document.getElementById('play-all');
+    if (playAllBtn) {
+      playAllBtn.onclick = () => {
+        playAllIndex = 0;
+        playNext();
+      };
+    }
+  }
+
+  function playNext() {
+    const playable = project.scenes.filter((s) => s.videoUrl);
+    if (!playable.length) return;
+    const target = playable[playAllIndex];
+    if (!target) {
+      playAllIndex = -1;
+      return;
+    }
+    if (selectedId !== target.id) {
+      selectedId = target.id;
+      draw();
+      const video = document.getElementById('video');
+      if (video) {
+        video.play().catch(() => {});
+        video.onended = () => {
+          playAllIndex += 1;
+          playNext();
+        };
+      }
+    } else {
+      playAllIndex += 1;
+      playNext();
+    }
+  }
+
+  // ---------------------------------------------------------------- actions
+
+  async function refresh() {
+    await load();
+    draw();
+  }
+
+  function bind() {
+    const titleInput = document.getElementById('title-input');
+    if (titleInput) {
+      titleInput.oninput = () => {
+        project.title = titleInput.value;
+        scheduleSave();
+      };
+    }
+    view.querySelectorAll('[data-scene]').forEach((el) => {
+      el.onclick = () => {
+        selectedId = el.dataset.scene;
+        draw();
+      };
+    });
+    view.querySelectorAll('[data-clip]').forEach((el) => {
+      el.onclick = () => {
+        selectedId = el.dataset.clip;
+        draw();
+      };
+    });
+    view.querySelectorAll('[data-tab]').forEach((el) => {
+      el.onclick = () => {
+        tab = el.dataset.tab;
+        draw();
+      };
+    });
+    const addScene = () => {
+      const id = `scn_${Math.random().toString(36).slice(2, 10)}`;
+      project.scenes.push({ id, text: '', subtitle: '', prompt: '', duration: 4, speaker: '', status: 'draft', transition: 'cut' });
+      selectedId = id;
+      save()
+        .then(() => {
+          toast(t('toast.sceneAdded'), 'ok');
+          draw();
+        })
+        .catch((err) => toast(err.message, 'error'));
+    };
+    ['add-scene', 'add-scene-2'].forEach((id) => {
+      const btn = document.getElementById(id);
+      if (btn) btn.onclick = addScene;
+    });
+    const del = document.getElementById('delete-scene');
+    if (del) {
+      del.onclick = () => {
+        project.scenes = project.scenes.filter((s) => s.id !== selectedId);
+        selectedId = project.scenes[0]?.id || null;
+        save().then(() => {
+          toast(t('toast.deleted'), 'ok');
+          draw();
+        });
+      };
+    }
+    const goSettings = document.getElementById('go-settings');
+    if (goSettings) goSettings.onclick = () => navigate('/settings');
+
+    const promptInput = document.getElementById('prompt-input');
+    if (promptInput) {
+      promptInput.oninput = () => {
+        const s = scene();
+        if (!s) return;
+        s.prompt = promptInput.value;
+        if (!s.text) s.text = promptInput.value;
+        scheduleSave();
+      };
+    }
+    const negativeInput = document.getElementById('negative-input');
+    if (negativeInput) {
+      negativeInput.oninput = () => {
+        const s = scene();
+        if (s) {
+          s.negativePrompt = negativeInput.value;
+          scheduleSave();
+        }
+      };
+    }
+    const durationInput = document.getElementById('duration-input');
+    if (durationInput) {
+      durationInput.onchange = () => {
+        const s = scene();
+        if (!s) return;
+        s.duration = Math.min(10, Math.max(1, Number(durationInput.value) || 4));
+        save().then(draw);
+      };
+    }
+    const modeSelect = document.getElementById('mode-select');
+    if (modeSelect) {
+      modeSelect.onchange = () => {
+        mode = modeSelect.value;
+        draw();
+      };
+    }
+    const imageInput = document.getElementById('image-input');
+    if (imageInput) {
+      imageInput.onchange = async () => {
+        const file = imageInput.files?.[0];
+        if (!file) return;
+        try {
+          const res = await api.upload(`/api/upload?projectId=${projectId}&sceneId=${selectedId}`, file);
+          const s = scene();
+          s.imageUrl = res.asset.url;
+          s.imageAssetId = res.asset.id;
+          await save();
+          toast(t('toast.uploaded'), 'ok');
+          draw();
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      };
+    }
+    const genBtn = document.getElementById('generate-btn');
+    if (genBtn) {
+      genBtn.onclick = async () => {
+        const s = scene();
+        if (!s) return;
+        genBtn.disabled = true;
+        try {
+          await api.post('/api/generate', {
+            projectId,
+            sceneId: s.id,
+            mode,
+            prompt: s.prompt || s.text,
+            negativePrompt: s.negativePrompt || '',
+            duration: s.duration || 4,
+            resolution: document.getElementById('resolution-select')?.value || '720p',
+            imageAssetId: s.imageAssetId || null,
+          });
+          toast(t('toast.generatingStarted'), 'ok');
+          await refresh();
+          startPolling();
+        } catch (err) {
+          genBtn.disabled = false;
+          if (err.code === 'PROVIDER_NOT_CONNECTED') {
+            modal({
+              title: t('studio.noProviderTitle'),
+              body: `<div class="notice"><b>${esc(t('studio.noProviderBody'))}</b>
+                <div>${esc(t('studio.noProviderMissing'))}</div>
+                <ul>${(err.detail?.missing || []).map((m) => `<li>${esc(m)}</li>`).join('')}</ul></div>`,
+              actions: [
+                { label: t('common.close'), kind: 'ghost' },
+                { label: t('studio.openProviderSettings'), kind: 'primary', onClick: () => navigate('/settings') },
+              ],
+            });
+          } else {
+            toast(err.message, 'error');
+          }
+        }
+      };
+    }
+    const cancelBtn = view.querySelector('[data-cancel]');
+    if (cancelBtn) {
+      cancelBtn.onclick = async () => {
+        await api.post(`/api/jobs/${cancelBtn.dataset.cancel}/cancel`, {});
+        toast(t('studio.refund'), 'ok');
+        await refresh();
+      };
+    }
+    const voiceBtn = document.getElementById('voice-btn');
+    if (voiceBtn) {
+      voiceBtn.onclick = async () => {
+        const s = scene();
+        const text = document.getElementById('voice-text')?.value || s.text;
+        try {
+          await api.post('/api/voiceover', { projectId, sceneId: s.id, text, voice: document.getElementById('voice-select').value });
+          toast(t('toast.voiceStarted'), 'ok');
+          await refresh();
+          startPolling();
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      };
+    }
+    const musicBtn = document.getElementById('music-btn');
+    if (musicBtn) {
+      musicBtn.onclick = async () => {
+        try {
+          await api.post('/api/music', { projectId, mood: document.getElementById('mood-select').value, duration: Math.round(totalDuration()) });
+          toast(t('toast.musicStarted'), 'ok');
+          await refresh();
+          startPolling();
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      };
+    }
+    const volume = document.getElementById('music-volume');
+    if (volume) {
+      volume.onchange = () => {
+        project.settings = { ...(project.settings || {}), musicVolume: Number(volume.value) };
+        scheduleSave();
+      };
+    }
+    const subtitleInput = document.getElementById('subtitle-input');
+    if (subtitleInput) {
+      subtitleInput.oninput = () => {
+        const s = scene();
+        if (s) {
+          s.subtitle = subtitleInput.value;
+          scheduleSave();
+        }
+      };
+    }
+    const speakerInput = document.getElementById('speaker-input');
+    if (speakerInput) {
+      speakerInput.oninput = () => {
+        const s = scene();
+        if (s) {
+          s.speaker = speakerInput.value;
+          scheduleSave();
+        }
+      };
+    }
+    const exportBtn = document.getElementById('export-btn');
+    if (exportBtn) {
+      exportBtn.onclick = async () => {
+        exportBtn.disabled = true;
+        try {
+          await api.post(`/api/projects/${projectId}/export`, {
+            resolution: document.getElementById('export-res').value,
+            burnSubtitles: document.getElementById('burn-subs').checked,
+          });
+          toast(t('toast.exportStarted'), 'ok');
+          await refresh();
+          startPolling();
+        } catch (err) {
+          exportBtn.disabled = false;
+          toast(err.message, 'error');
+        }
+      };
+    }
+    // drag to reorder scenes
+    let dragId = null;
+    view.querySelectorAll('[draggable=true]').forEach((el) => {
+      el.ondragstart = () => {
+        dragId = el.dataset.scene || el.dataset.clip;
+        el.classList.add('dragging');
+      };
+      el.ondragend = () => el.classList.remove('dragging');
+      el.ondragover = (event) => event.preventDefault();
+      el.ondrop = async (event) => {
+        event.preventDefault();
+        const targetId = el.dataset.scene || el.dataset.clip;
+        if (!dragId || dragId === targetId) return;
+        const from = project.scenes.findIndex((s) => s.id === dragId);
+        const to = project.scenes.findIndex((s) => s.id === targetId);
+        if (from < 0 || to < 0) return;
+        const [moved] = project.scenes.splice(from, 1);
+        project.scenes.splice(to, 0, moved);
+        await save();
+        dragId = null;
+        draw();
+      };
+    });
+    wirePlayer();
+  }
+
+  ctx.state.cleanup = () => {
+    clearInterval(pollTimer);
+    clearTimeout(saveTimer);
+  };
+
+  draw();
+}

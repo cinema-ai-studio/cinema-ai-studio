@@ -1,0 +1,573 @@
+// Pluggable AI video provider layer.
+// Every adapter exposes: test(config), submit(config, request) -> {providerJobId, meta},
+// poll(config, job) -> {status: 'running'|'succeeded'|'failed', progress, videoUrl, error, errorCode}
+// Nothing here ever fabricates a video: a job only succeeds when a provider returns a real video URL.
+
+export class ProviderError extends Error {
+  constructor(code, message, detail) {
+    super(message);
+    this.code = code;
+    this.detail = detail || null;
+  }
+}
+
+const DEFAULT_NEGATIVE =
+  'worst quality, low quality, blurry, jittery, distorted, watermark, text, subtitles, deformed';
+
+// ---------------------------------------------------------------- helpers
+
+function dimsFor(aspect, resolution) {
+  const big = String(resolution || '512').toLowerCase() === '1080p' ? 1088 : 704;
+  const small = String(resolution || '512').toLowerCase() === '1080p' ? 832 : 512;
+  switch (aspect) {
+    case '9:16':
+      return { width: 512, height: big + 192 };
+    case '1:1':
+      return { width: 576, height: 576 };
+    case '4:5':
+      return { width: 512, height: 640 };
+    case '21:9':
+      return { width: 896, height: 384 };
+    default:
+      return { width: big, height: small };
+  }
+}
+
+function spaceBase(spaceId) {
+  const sub = String(spaceId).trim().replace(/^https?:\/\//, '').replace(/\.hf\.space.*$/, '');
+  const normalized = sub.includes('/') ? sub.replace('/', '-') : sub;
+  return `https://${normalized.toLowerCase()}.hf.space`;
+}
+
+async function readJson(res) {
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { raw: text.slice(0, 500) };
+  }
+}
+
+async function fetchJson(url, opts = {}, timeoutMs = 60000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { ...opts, signal: controller.signal });
+    const body = await readJson(res);
+    return { ok: res.ok, status: res.status, body };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// ---------------------------------------------------------------- gradio space presets
+
+const GRADIO_PRESETS = {
+  'Lightricks/ltx-video-distilled': {
+    label: 'LTX-Video 13B (Lightricks, ZeroGPU)',
+    endpoints: { text: 'text_to_video', image: 'image_to_video' },
+    build(req, kind) {
+      const { width, height } = dimsFor(req.aspect, req.resolution);
+      const duration = Math.min(10, Math.max(1, Number(req.duration) || 2));
+      const common = [
+        req.prompt || '',
+        req.negativePrompt || DEFAULT_NEGATIVE,
+      ];
+      const imageArg = kind === 'image' ? { path: req.imageUrl } : null;
+      return [
+        ...common,
+        imageArg,
+        null,
+        height,
+        width,
+        kind === 'image' ? 'image-to-video' : 'text-to-video',
+        duration,
+        9,
+        Math.floor(Math.random() * 100000),
+        true,
+        1,
+        true,
+      ];
+    },
+    parse(data) {
+      const item = Array.isArray(data) ? data[0] : data;
+      return videoUrlFrom(item);
+    },
+  },
+  'multimodalart/wan2-1-fast': {
+    label: 'Wan 2.1 Fast (ZeroGPU)',
+    endpoints: { text: 'generate_video', image: 'generate_video' },
+    build(req, kind) {
+      const { width, height } = dimsFor(req.aspect, req.resolution);
+      return [
+        kind === 'image' ? { path: req.imageUrl } : null,
+        req.prompt || '',
+        height,
+        width,
+        req.negativePrompt || DEFAULT_NEGATIVE,
+        Math.min(6, Math.max(1, Number(req.duration) || 2)),
+        1.0,
+        4,
+        Math.floor(Math.random() * 100000),
+        true,
+      ];
+    },
+    parse(data) {
+      const item = Array.isArray(data) ? data[0] : data;
+      return videoUrlFrom(item);
+    },
+  },
+  'zerogpu-aoti/wan2-2-fp8da-aoti-faster': {
+    label: 'Wan 2.2 Faster (ZeroGPU)',
+    endpoints: { text: 'generate_video', image: 'generate_video' },
+    build(req, kind) {
+      const { width, height } = dimsFor(req.aspect, req.resolution);
+      return [
+        kind === 'image' ? { path: req.imageUrl } : null,
+        req.prompt || '',
+        height,
+        width,
+        req.negativePrompt || DEFAULT_NEGATIVE,
+        Math.min(6, Math.max(1, Number(req.duration) || 2)),
+        1.0,
+        4,
+        Math.floor(Math.random() * 100000),
+        true,
+      ];
+    },
+    parse(data) {
+      const item = Array.isArray(data) ? data[0] : data;
+      return videoUrlFrom(item);
+    },
+  },
+};
+
+function videoUrlFrom(item) {
+  if (!item) return null;
+  if (typeof item === 'string') return item;
+  if (item.url) return item.url;
+  if (item.video && item.video.url) return item.video.url;
+  if (Array.isArray(item) && item[0]) return videoUrlFrom(item[0]);
+  if (item.path && /^https?:/.test(item.path)) return item.path;
+  return null;
+}
+
+async function gradioSubmit(config, request) {
+  const spaceId = (config.spaceId || 'Lightricks/ltx-video-distilled').trim();
+  const preset = GRADIO_PRESETS[spaceId];
+  if (!preset) {
+    throw new ProviderError(
+      'SPACE_NOT_SUPPORTED',
+      `The space "${spaceId}" is not in the built-in preset list (${Object.keys(GRADIO_PRESETS).join(', ')}).`
+    );
+  }
+  const kind = request.mode === 'image2video' ? 'image' : 'text';
+  const endpoint = preset.endpoints[kind];
+  const base = spaceBase(spaceId);
+  const headers = { 'Content-Type': 'application/json', 'User-Agent': 'CinemaAIStudio/1.0' };
+  if (config.token) headers.Authorization = `Bearer ${config.token}`;
+  const data = preset.build({ ...request, imageUrl: request.imageUrl }, kind);
+  const res = await fetchJson(`${base}/gradio_api/call/${endpoint}`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ data }),
+  }, 90000);
+  if (!res.ok || !res.body.event_id) {
+    throw new ProviderError(
+      'PROVIDER_REJECTED',
+      `The free space refused the request (HTTP ${res.status}).`,
+      res.body
+    );
+  }
+  return {
+    providerJobId: res.body.event_id,
+    meta: { base, endpoint, kind, spaceId },
+  };
+}
+
+async function gradioPoll(config, job) {
+  const meta = job.meta || {};
+  const base = meta.base || spaceBase(config.spaceId || 'Lightricks/ltx-video-distilled');
+  const endpoint = meta.endpoint || 'text_to_video';
+  const headers = { Accept: 'text/event-stream', 'User-Agent': 'CinemaAIStudio/1.0' };
+  if (config.token) headers.Authorization = `Bearer ${config.token}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 25000);
+  let text = '';
+  try {
+    const res = await fetch(`${base}/gradio_api/call/${endpoint}/${job.providerJobId}`, {
+      headers,
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      return { status: 'running', progress: job.progress || 10, note: `HTTP ${res.status}` };
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let lastEvent = '';
+    let progress = job.progress || 10;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value, { stream: true });
+      const blocks = text.split('\n\n');
+      text = blocks.pop() || '';
+      for (const block of blocks) {
+        const lines = block.split('\n');
+        const evLine = lines.find((l) => l.startsWith('event:'));
+        const dataLine = lines.find((l) => l.startsWith('data:'));
+        const ev = evLine ? evLine.slice(6).trim() : lastEvent;
+        const raw = dataLine ? dataLine.slice(5).trim() : '';
+        if (ev === 'error') {
+          return { status: 'failed', errorCode: 'PROVIDER_ERROR', error: 'The provider reported an error (no video was returned).' };
+        }
+        if (ev === 'progress' && raw) {
+          try {
+            const p = JSON.parse(raw);
+            if (p && typeof p.progress === 'number') progress = Math.max(progress, Math.min(95, Math.round(p.progress * 100)));
+          } catch {}
+          lastEvent = ev;
+          continue;
+        }
+        if (ev === 'complete' && raw) {
+          let parsed = null;
+          try {
+            parsed = JSON.parse(raw);
+          } catch {}
+          const url = GRADIO_PRESETS[meta.spaceId]?.parse(parsed?.data ?? parsed);
+          if (url) return { status: 'succeeded', progress: 100, videoUrl: url };
+          return { status: 'failed', errorCode: 'NO_VIDEO_IN_RESPONSE', error: 'The provider finished without returning a video file.' };
+        }
+        lastEvent = ev;
+      }
+    }
+    return { status: 'running', progress };
+  } catch (err) {
+    if (err.name === 'AbortError') return { status: 'running', progress: job.progress || 10 };
+    return { status: 'running', progress: job.progress || 10, note: String(err.message || err) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// ---------------------------------------------------------------- replicate
+
+async function replicateSubmit(config, request) {
+  const model = config.model || 'lightricks/ltx-video';
+  const input = { prompt: request.prompt };
+  if (request.negativePrompt) input.negative_prompt = request.negativePrompt;
+  if (request.imageUrl) input.image = request.imageUrl;
+  if (request.duration) input.duration = Number(request.duration);
+  const res = await fetchJson(`https://api.replicate.com/v1/models/${model}/predictions`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${config.apiKey}`,
+      'Content-Type': 'application/json',
+      Prefer: 'wait=5',
+    },
+    body: JSON.stringify({ input }),
+  });
+  if (!res.ok) throw new ProviderError('PROVIDER_REJECTED', `Replicate rejected the request (HTTP ${res.status}).`, res.body);
+  return { providerJobId: res.body.id, meta: { getUrl: res.body.urls?.get } };
+}
+
+async function replicatePoll(config, job) {
+  const url = job.meta?.getUrl || `https://api.replicate.com/v1/predictions/${job.providerJobId}`;
+  const res = await fetchJson(url, { headers: { Authorization: `Bearer ${config.apiKey}` } });
+  if (!res.ok) return { status: 'running', progress: job.progress || 10 };
+  const b = res.body;
+  if (b.status === 'succeeded') {
+    const out = Array.isArray(b.output) ? b.output[b.output.length - 1] : b.output;
+    const url2 = typeof out === 'string' ? out : out?.url;
+    if (!url2) return { status: 'failed', errorCode: 'NO_VIDEO_IN_RESPONSE', error: 'Replicate finished without a video URL.' };
+    return { status: 'succeeded', progress: 100, videoUrl: url2 };
+  }
+  if (b.status === 'failed' || b.status === 'canceled') {
+    return { status: 'failed', errorCode: 'PROVIDER_ERROR', error: b.error || 'The provider failed the generation.' };
+  }
+  return { status: 'running', progress: Math.min(90, (job.progress || 10) + 5) };
+}
+
+// ---------------------------------------------------------------- fal.ai
+
+async function falSubmit(config, request) {
+  const model = config.model || 'fal-ai/ltx-video';
+  const body = { prompt: request.prompt };
+  if (request.negativePrompt) body.negative_prompt = request.negativePrompt;
+  if (request.imageUrl) body.image_url = request.imageUrl;
+  const res = await fetchJson(`https://queue.fal.run/${model}`, {
+    method: 'POST',
+    headers: { Authorization: `Key ${config.apiKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new ProviderError('PROVIDER_REJECTED', `fal.ai rejected the request (HTTP ${res.status}).`, res.body);
+  return {
+    providerJobId: res.body.request_id,
+    meta: { statusUrl: res.body.status_url, responseUrl: res.body.response_url, model },
+  };
+}
+
+async function falPoll(config, job) {
+  const statusUrl = job.meta?.statusUrl || `https://queue.fal.run/${job.meta?.model || 'fal-ai/ltx-video'}/requests/${job.providerJobId}/status`;
+  const res = await fetchJson(statusUrl, { headers: { Authorization: `Key ${config.apiKey}` } });
+  if (!res.ok) return { status: 'running', progress: job.progress || 10 };
+  const st = res.body.status;
+  if (st === 'COMPLETED') {
+    const out = await fetchJson(job.meta?.responseUrl || statusUrl.replace('/status', ''), {
+      headers: { Authorization: `Key ${config.apiKey}` },
+    });
+    const url = out.body?.video?.url || out.body?.videos?.[0]?.url;
+    if (!url) return { status: 'failed', errorCode: 'NO_VIDEO_IN_RESPONSE', error: 'fal.ai finished without a video URL.' };
+    return { status: 'succeeded', progress: 100, videoUrl: url };
+  }
+  if (st === 'FAILED') return { status: 'failed', errorCode: 'PROVIDER_ERROR', error: 'fal.ai reported a failed generation.' };
+  return { status: 'running', progress: Math.min(90, (job.progress || 10) + 5) };
+}
+
+// ---------------------------------------------------------------- Google Veo (Gemini API)
+
+async function veoSubmit(config, request) {
+  const model = config.model || 'veo-3.0-fast-generate-001';
+  const res = await fetchJson(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:predictLongRunning`,
+    {
+      method: 'POST',
+      headers: { 'x-goog-api-key': config.apiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        instances: [{ prompt: request.prompt, ...(request.imageUrl ? { image: { imageUri: request.imageUrl } } : {}) }],
+        parameters: { aspectRatio: request.aspect || '16:9', durationSeconds: Math.max(4, Number(request.duration) || 4) },
+      }),
+    }
+  );
+  if (!res.ok) throw new ProviderError('PROVIDER_REJECTED', `Google rejected the request (HTTP ${res.status}).`, res.body);
+  return { providerJobId: res.body.name, meta: {} };
+}
+
+async function veoPoll(config, job) {
+  const res = await fetchJson(`https://generativelanguage.googleapis.com/v1beta/${job.providerJobId}`, {
+    headers: { 'x-goog-api-key': config.apiKey },
+  });
+  if (!res.ok) return { status: 'running', progress: job.progress || 10 };
+  if (res.body.done) {
+    const resp = res.body.response || {};
+    const sample = resp.generateVideoResponse?.generatedSamples?.[0]?.video?.uri
+      || resp.generatedVideos?.[0]?.video?.uri
+      || resp.predictions?.[0]?.videoUri;
+    if (!sample) {
+      return { status: 'failed', errorCode: 'NO_VIDEO_IN_RESPONSE', error: 'Google finished without a video URI (the API key may not have Veo access).', detail: resp };
+    }
+    return { status: 'succeeded', progress: 100, videoUrl: sample };
+  }
+  return { status: 'running', progress: Math.min(90, (job.progress || 10) + 5) };
+}
+
+// ---------------------------------------------------------------- custom HTTP endpoint
+
+async function customSubmit(config, request) {
+  const base = (config.baseUrl || '').replace(/\/$/, '');
+  if (!base) throw new ProviderError('CONFIG_INVALID', 'The custom provider needs a base URL.');
+  const headers = { 'Content-Type': 'application/json' };
+  if (config.apiKey) headers[config.authHeader || 'Authorization'] = config.authHeader ? config.apiKey : `Bearer ${config.apiKey}`;
+  const body = JSON.parse(
+    String(config.bodyTemplate || '{"prompt":"{{prompt}}","duration":{{duration}}}')
+      .replaceAll('{{prompt}}', JSON.stringify(request.prompt || '').slice(1, -1))
+      .replaceAll('{{duration}}', String(Number(request.duration) || 4))
+      .replaceAll('{{aspect}}', request.aspect || '16:9')
+      .replaceAll('{{image_url}}', request.imageUrl || '')
+  );
+  const res = await fetchJson(base + (config.submitPath || '/generate'), { method: 'POST', headers, body: JSON.stringify(body) });
+  if (!res.ok) throw new ProviderError('PROVIDER_REJECTED', `The custom endpoint rejected the request (HTTP ${res.status}).`, res.body);
+  const id = pickPath(res.body, config.idPath || 'id');
+  if (!id) throw new ProviderError('NO_JOB_ID', 'The custom endpoint did not return a job id.');
+  return { providerJobId: String(id), meta: {} };
+}
+
+async function customPoll(config, job) {
+  const base = (config.baseUrl || '').replace(/\/$/, '');
+  const headers = {};
+  if (config.apiKey) headers[config.authHeader || 'Authorization'] = config.authHeader ? config.apiKey : `Bearer ${config.apiKey}`;
+  const path = String(config.pollPath || '/status/{{id}}').replaceAll('{{id}}', job.providerJobId);
+  const res = await fetchJson(base + path, { headers });
+  if (!res.ok) return { status: 'running', progress: job.progress || 10 };
+  const status = String(pickPath(res.body, config.statusPath || 'status') || '').toLowerCase();
+  const done = (config.doneValues || 'completed,succeeded,done').split(',').map((s) => s.trim().toLowerCase());
+  const failed = (config.failValues || 'failed,error,canceled').split(',').map((s) => s.trim().toLowerCase());
+  if (failed.includes(status)) return { status: 'failed', errorCode: 'PROVIDER_ERROR', error: 'The custom provider reported a failure.' };
+  if (done.includes(status)) {
+    const url = pickPath(res.body, config.videoUrlPath || 'video_url');
+    if (!url) return { status: 'failed', errorCode: 'NO_VIDEO_IN_RESPONSE', error: 'The custom provider finished without a video URL.' };
+    return { status: 'succeeded', progress: 100, videoUrl: String(url) };
+  }
+  return { status: 'running', progress: Math.min(90, (job.progress || 10) + 5) };
+}
+
+function pickPath(obj, path) {
+  return String(path).split('.').reduce((acc, key) => (acc == null ? acc : acc[key]), obj);
+}
+
+// ---------------------------------------------------------------- catalog
+
+export const PROVIDER_CATALOG = [
+  {
+    id: 'huggingface_space',
+    name: { ar: 'مساحة Hugging Face مجانية', en: 'Free Hugging Face Space' },
+    summary: {
+      ar: 'توليد حقيقي من موديل مفتوح على مساحة عامة، بدون بطاقة. أسرع طريقة للتشغيل.',
+      en: 'Real generation on a public open-model Space, no card. The fastest way to get going.',
+    },
+    capabilities: ['text2video', 'image2video'],
+    cost: { ar: 'مجاني (حصة GPU يومية)', en: 'Free (daily GPU quota)' },
+    needsCard: false,
+    docs: 'https://huggingface.co/spaces/Lightricks/ltx-video-distilled',
+    fields: [
+      {
+        key: 'spaceId',
+        label: { ar: 'المساحة', en: 'Space' },
+        type: 'select',
+        required: true,
+        default: 'Lightricks/ltx-video-distilled',
+        options: Object.keys(GRADIO_PRESETS),
+      },
+      {
+        key: 'token',
+        label: { ar: 'توكن Hugging Face (اختياري)', en: 'Hugging Face token (optional)' },
+        type: 'password',
+        required: false,
+        secret: true,
+        help: {
+          ar: 'التوكن المجاني بيرفع حصة الـ GPU ويقلل الانتظار. من غير توكن المساحات المجانية بترفض طلبات كتير.',
+          en: 'A free token raises the GPU quota and cuts the wait. Without one, free Spaces often refuse requests.',
+        },
+      },
+    ],
+    adapter: { test: gradioTest, submit: gradioSubmit, poll: gradioPoll },
+  },
+  {
+    id: 'replicate',
+    name: { ar: 'Replicate', en: 'Replicate' },
+    summary: { ar: 'موديلات LTX / Wan / Hunyuan بمفتاح API.', en: 'LTX / Wan / Hunyuan models through an API key.' },
+    capabilities: ['text2video', 'image2video'],
+    cost: { ar: 'رصيد تجريبي ثم دفع لكل ثانية', en: 'Trial credit, then pay per second' },
+    needsCard: true,
+    docs: 'https://replicate.com/account/api-tokens',
+    fields: [
+      { key: 'apiKey', label: { ar: 'مفتاح API', en: 'API token' }, type: 'password', required: true, secret: true },
+      { key: 'model', label: { ar: 'الموديل', en: 'Model' }, type: 'text', required: false, default: 'lightricks/ltx-video' },
+    ],
+    adapter: { test: replicateTest, submit: replicateSubmit, poll: replicatePoll },
+  },
+  {
+    id: 'fal',
+    name: { ar: 'fal.ai', en: 'fal.ai' },
+    summary: { ar: 'مزوّد سريع لموديلات الفيديو، عنده رصيد مجاني عند التسجيل.', en: 'A fast video-model host with free signup credit.' },
+    capabilities: ['text2video', 'image2video'],
+    cost: { ar: 'رصيد مجاني محدود', en: 'Limited free credit' },
+    needsCard: true,
+    docs: 'https://fal.ai/dashboard/keys',
+    fields: [
+      { key: 'apiKey', label: { ar: 'مفتاح API', en: 'API key' }, type: 'password', required: true, secret: true },
+      { key: 'model', label: { ar: 'الموديل', en: 'Model' }, type: 'text', required: false, default: 'fal-ai/ltx-video' },
+    ],
+    adapter: { test: falTest, submit: falSubmit, poll: falPoll },
+  },
+  {
+    id: 'veo',
+    name: { ar: 'Google Veo (Gemini API)', en: 'Google Veo (Gemini API)' },
+    summary: { ar: 'أعلى جودة، ومحتاج حساب Google مفعّل عليه الفاتورة.', en: 'Highest quality, needs a Google account with billing enabled.' },
+    capabilities: ['text2video', 'image2video'],
+    cost: { ar: 'مدفوع لكل ثانية', en: 'Paid per second' },
+    needsCard: true,
+    docs: 'https://ai.google.dev/gemini-api/docs/video',
+    fields: [
+      { key: 'apiKey', label: { ar: 'مفتاح Google AI', en: 'Google AI key' }, type: 'password', required: true, secret: true },
+      { key: 'model', label: { ar: 'الموديل', en: 'Model' }, type: 'text', required: false, default: 'veo-3.0-fast-generate-001' },
+    ],
+    adapter: { test: veoTest, submit: veoSubmit, poll: veoPoll },
+  },
+  {
+    id: 'custom',
+    name: { ar: 'مزوّد مخصص (HTTP)', en: 'Custom HTTP provider' },
+    summary: { ar: 'أي خدمة عندها submit/poll بترجع رابط فيديو.', en: 'Any service with a submit/poll flow that returns a video URL.' },
+    capabilities: ['text2video', 'image2video'],
+    cost: { ar: 'حسب المزوّد', en: 'Depends on the provider' },
+    needsCard: false,
+    docs: null,
+    fields: [
+      { key: 'baseUrl', label: { ar: 'العنوان الأساسي', en: 'Base URL' }, type: 'text', required: true, placeholder: 'https://api.example.com' },
+      { key: 'submitPath', label: { ar: 'مسار الإرسال', en: 'Submit path' }, type: 'text', required: true, default: '/generate' },
+      { key: 'pollPath', label: { ar: 'مسار المتابعة', en: 'Poll path' }, type: 'text', required: true, default: '/status/{{id}}' },
+      { key: 'apiKey', label: { ar: 'المفتاح', en: 'API key' }, type: 'password', required: false, secret: true },
+      { key: 'authHeader', label: { ar: 'اسم هيدر المصادقة', en: 'Auth header name' }, type: 'text', required: false, placeholder: 'Authorization' },
+      { key: 'idPath', label: { ar: 'مسار رقم العملية', en: 'Job id path' }, type: 'text', required: false, default: 'id' },
+      { key: 'statusPath', label: { ar: 'مسار الحالة', en: 'Status path' }, type: 'text', required: false, default: 'status' },
+      { key: 'videoUrlPath', label: { ar: 'مسار رابط الفيديو', en: 'Video URL path' }, type: 'text', required: false, default: 'video_url' },
+      { key: 'bodyTemplate', label: { ar: 'قالب الطلب JSON', en: 'Request body template' }, type: 'textarea', required: false, default: '{"prompt":"{{prompt}}","duration":{{duration}}}' },
+    ],
+    adapter: { test: customTest, submit: customSubmit, poll: customPoll },
+  },
+];
+
+export function catalogEntry(id) {
+  return PROVIDER_CATALOG.find((p) => p.id === id) || null;
+}
+
+export function publicCatalog() {
+  return PROVIDER_CATALOG.map(({ adapter, ...rest }) => rest);
+}
+
+async function gradioTest(config) {
+  const spaceId = (config.spaceId || 'Lightricks/ltx-video-distilled').trim();
+  const preset = GRADIO_PRESETS[spaceId];
+  if (!preset) return { ok: false, message: `Unknown space: ${spaceId}` };
+  const headers = {};
+  if (config.token) headers.Authorization = `Bearer ${config.token}`;
+  const res = await fetchJson(`${spaceBase(spaceId)}/gradio_api/info`, { headers }, 30000);
+  if (!res.ok) return { ok: false, message: `Space did not answer (HTTP ${res.status}).` };
+  const endpoints = Object.keys(res.body.named_endpoints || {});
+  const ok = endpoints.includes(`/${preset.endpoints.text}`);
+  return {
+    ok,
+    message: ok
+      ? `Space is up and exposes /${preset.endpoints.text}.`
+      : `Space is up but the expected endpoint is missing (${endpoints.slice(0, 6).join(', ')}).`,
+  };
+}
+
+async function replicateTest(config) {
+  const res = await fetchJson('https://api.replicate.com/v1/account', {
+    headers: { Authorization: `Bearer ${config.apiKey}` },
+  }, 30000);
+  return res.ok
+    ? { ok: true, message: `Connected as ${res.body.username || res.body.name || 'account'}.` }
+    : { ok: false, message: `Replicate rejected the token (HTTP ${res.status}).` };
+}
+
+async function falTest(config) {
+  const res = await fetchJson('https://queue.fal.run/fal-ai/any-llm/requests', {
+    headers: { Authorization: `Key ${config.apiKey}` },
+  }, 30000);
+  return res.status === 401
+    ? { ok: false, message: 'fal.ai rejected the key (HTTP 401).' }
+    : { ok: true, message: 'fal.ai accepted the key.' };
+}
+
+async function veoTest(config) {
+  const res = await fetchJson('https://generativelanguage.googleapis.com/v1beta/models', {
+    headers: { 'x-goog-api-key': config.apiKey },
+  }, 30000);
+  if (!res.ok) return { ok: false, message: `Google rejected the key (HTTP ${res.status}).` };
+  const models = (res.body.models || []).map((m) => m.name);
+  const hasVeo = models.some((m) => m.includes('veo'));
+  return {
+    ok: hasVeo,
+    message: hasVeo
+      ? 'Key works and Veo models are listed.'
+      : 'Key works but no Veo model is available on it (Veo needs billing enabled).',
+  };
+}
+
+async function customTest(config) {
+  if (!config.baseUrl) return { ok: false, message: 'Base URL is required.' };
+  const res = await fetchJson(String(config.baseUrl).replace(/\/$/, '') + (config.testPath || '/'), {}, 20000).catch(() => ({ ok: false, status: 0 }));
+  return { ok: res.status > 0, message: res.status ? `Endpoint answered HTTP ${res.status}.` : 'Endpoint unreachable.' };
+}

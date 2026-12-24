@@ -1,0 +1,17 @@
+{
+  "name": "cinema-ai-studio",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "CINEMA AI STUDIO - AI video creation platform (Arabic RTL / English LTR)",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node server/index.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "express": "^4.22.3"
+  }
+}
