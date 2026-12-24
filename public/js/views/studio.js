@@ -3,8 +3,9 @@ import { t, localized } from '../i18n.js';
 import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js';
 import { state, navigate, refreshMe } from '../app.js';
 
+const STATUS_ALIAS = { succeeded: 'ready', running: 'running', queued: 'queued', failed: 'failed', canceled: 'failed', draft: 'draft', ready: 'ready' };
 const STATUS_LABEL = (status) => {
-  const key = `studio.status.${status || 'draft'}`;
+  const key = `studio.status.${STATUS_ALIAS[status] || 'draft'}`;
   return t(key);
 };
 
