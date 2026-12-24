@@ -1,7 +1,7 @@
-import { api } from '../api.js?v=my1yb2k9';
-import { t, localized } from '../i18n.js?v=my1yb2k9';
-import { esc, icons, fmtDate, toast, modal } from '../ui.js?v=my1yb2k9';
-import { createProjectDialog, state, navigate } from '../app.js?v=my1yb2k9';
+import { api } from '../api.js?v=my1yg9kt';
+import { t, localized } from '../i18n.js?v=my1yg9kt';
+import { esc, icons, fmtDate, toast, modal } from '../ui.js?v=my1yg9kt';
+import { createProjectDialog, state, navigate } from '../app.js?v=my1yg9kt';
 
 export async function renderDashboard(ctx) {
   const { view } = ctx;
@@ -47,6 +47,7 @@ export async function renderDashboard(ctx) {
           { id: 'subs', icon: icons.globe, title: { ar: 'الترجمة المتزامنة', en: 'Synced subtitles' }, desc: { ar: 'ملف SRT/VTT حقيقي، أو حرق الترجمة على الفيديو.', en: 'A real SRT/VTT file, or burned into the picture.' }, ok: true },
           { id: 'music', icon: icons.spark, title: { ar: 'مكتبة الموسيقى', en: 'Music library' }, desc: { ar: 'موسيقى CC0 مع مستوي صوت، بتتخلط في التصدير.', en: 'CC0 music with a volume control, mixed in the export.' }, ok: true },
           { id: 'export', icon: icons.film, title: { ar: 'تصدير MP4', en: 'MP4 export' }, desc: { ar: '9:16 أو 16:9 أو 1:1، بانتقالات وتدريج وسرعة.', en: '9:16, 16:9 or 1:1, with transitions, grading and speed.' }, ok: true },
+          { id: 'ad', icon: icons.film, title: { ar: 'استوديو الإعلانات', en: 'Advertising studio' }, desc: { ar: 'صورة المنتج + وصف = إعلان من ٤ مشاهد، كل مشهد بيتحرك من الصورة.', en: 'Product image plus a description becomes a four-shot ad, each shot animated from the image.' }, ok: true },
           { id: 'projects', icon: icons.dashboard, title: { ar: 'المشاريع المحفوظة', en: 'Saved projects' }, desc: { ar: 'كل مشروع بيتحفظ ويتفتح تاني.', en: 'Every project is saved and reopens.' }, ok: true },
         ].map((c) => `
           <article class="card" style="display:flex;flex-direction:column;gap:8px">
@@ -73,7 +74,6 @@ export async function renderDashboard(ctx) {
           { title: { ar: 'اللهجة المصرية والخليجية', en: 'Egyptian and Gulf accents' }, why: { ar: 'خدمة الصوت المجانية بترجّع فصحى واحدة لكل الطلبات.', en: 'The free voice service returns one MSA voice for every request.' } },
           { title: { ar: 'مقاطع من فيديو طويل', en: 'Shorts from a long video' }, why: { ar: 'محتاجة رفع فيديو طويل وتحليله — لسه مش مبني.', en: 'Needs long-video upload and analysis — not built yet.' } },
           { title: { ar: 'تحسين الجودة', en: 'Enhancement (upscale, denoise)' }, why: { ar: 'محتاج موديل تحسين على سيرفر. التصدير بيكبّر الصورة بس من غير تفاصيل جديدة.', en: 'Needs an upscaling model on a server. Export scales up the picture without adding detail.' } },
-          { title: { ar: 'استوديو الإعلانات', en: 'Advertising studio' }, why: { ar: 'منتج + وصف = إعلان — في الخطة الجاية.', en: 'Product plus description to an ad — next in the plan.' } },
           { title: { ar: 'التايم لاين متعدد المسارات', en: 'Multitrack timeline' }, why: { ar: 'التايم لاين الحالي مسار واحد للمشاهد مع صوت لكل مشهد.', en: 'The current timeline is a single scene track with one audio track per scene.' } },
           { title: { ar: '4K حقيقي', en: 'True 4K' }, why: { ar: 'المزوّد المجاني بيولّد ١٠٨٨ بكسل كحد أقصى؛ خيار 4K بيكبّر الصورة.', en: 'The free provider generates at most 1088 px; the 4K option upscales.' } },
         ].map((c) => `
@@ -130,6 +130,7 @@ export async function renderDashboard(ctx) {
       const kind = btn.dataset.launch;
       if (kind === 'topic') return topicDialog();
       if (kind === 't2v' || kind === 'i2v') return createProjectDialog();
+      if (kind === 'ad') return adDialog();
       if (kind === 'projects') { view.querySelector('#project-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
       if (kind === 'voice') return openStudio('voice');
       if (kind === 'subs') return openStudio('subtitles');
@@ -216,4 +217,62 @@ async function topicDialog() {
   applyDefaults();
   setTimeout(() => wrap.querySelector('#tp-topic')?.focus(), 80);
   return m;
+}
+
+
+// Advertising studio: one product image plus a description becomes a four-shot ad. Every scene
+// carries the image, so generation animates the real product instead of inventing one.
+async function adDialog() {
+  const isAr = (state.me?.locale || 'ar') === 'ar';
+  const wrap = document.createElement('div');
+  wrap.innerHTML = `
+    <div class="field"><label class="label">${esc(localized({ ar: 'صورة المنتج', en: 'Product image' }))}</label>
+      <input class="input" id="ad-file" type="file" accept="image/png,image/jpeg,image/webp" /></div>
+    <div class="field"><label class="label">${esc(localized({ ar: 'وصف المنتج', en: 'Product description' }))}</label>
+      <textarea class="textarea" id="ad-desc" placeholder="${esc(localized({ ar: 'مثال: ساعة يد جلدية بسوار نحاسي', en: 'e.g. a leather watch with a brass strap' }))}"></textarea></div>
+    <div class="field"><label class="label">${esc(localized({ ar: 'الوصف بالإنجليزي (بيحسّن اللقطات)', en: 'Description in English (improves the shots)' }))}</label>
+      <input class="input" id="ad-desc-en" placeholder="leather watch with a brass strap" /></div>
+    <div class="field"><label class="label">${esc(localized({ ar: 'المقاس', en: 'Aspect' }))}</label>
+      <select class="select" id="ad-aspect"><option value="9:16">9:16</option><option value="16:9">16:9</option><option value="1:1">1:1</option></select></div>
+    <div class="hint">${esc(localized({ ar: 'الإعلان بيتبني على ٤ مشاهد: الفايدة، الدليل، العرض، والدعوة للشراء. كل مشهد بيتحرك من صورة المنتج.', en: 'The ad is built on four shots: benefit, proof, offer, call to action. Each shot animates from the product image.' }))}</div>`;
+  modal({
+    title: localized({ ar: 'استوديو الإعلانات', en: 'Advertising studio' }),
+    body: wrap,
+    actions: [
+      { label: t('common.cancel'), kind: 'ghost' },
+      {
+        label: localized({ ar: 'ابنِ الإعلان', en: 'Build the ad' }),
+        kind: 'primary',
+        onClick: async () => {
+          const file = wrap.querySelector('#ad-file').files?.[0];
+          const desc = wrap.querySelector('#ad-desc').value.trim();
+          const descEn = wrap.querySelector('#ad-desc-en').value.trim();
+          const aspect = wrap.querySelector('#ad-aspect').value;
+          if (!file) { toast(localized({ ar: 'اختار صورة المنتج الأول.', en: 'Choose the product image first.' }), 'error'); return false; }
+          if (!desc) { toast(localized({ ar: 'اكتب وصف المنتج.', en: 'Write the product description.' }), 'error'); return false; }
+          try {
+            const buf = await file.arrayBuffer();
+            const res = await fetch(`${window.__API_BASE__}/api/upload`, {
+              method: 'POST', credentials: 'include',
+              headers: { 'content-type': file.type || 'image/jpeg' },
+              body: buf,
+            });
+            if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error?.message || 'upload failed');
+            const { asset: img } = await res.json();
+            const { plan } = await api.post('/api/formats/plan', { topic: desc, topicEnglish: descEn, format: 'ad', aspect });
+            const scenes = plan.scenes.map((sc) => ({ ...sc, imageAssetId: img.id, mode: 'image2video' }));
+            const { project } = await api.post('/api/projects', {
+              title: desc, aspect: plan.aspect, template: 'ad', scenes, locale: isAr ? 'ar' : 'en',
+            });
+            toast(localized({ ar: 'الإعلان اتخطّط — ابدأ التوليد من الاستوديو', en: 'Ad planned — generate from the studio' }), 'ok');
+            navigate(`/studio/${project.id}`);
+          } catch (err) {
+            toast(err.message, 'error');
+            return false;
+          }
+          return true;
+        },
+      },
+    ],
+  });
 }

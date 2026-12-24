@@ -275,6 +275,8 @@ app.post('/api/projects', async (c) => {
       subtitle: String(sc.narration || sc.text || '').slice(0, 600),
       duration: Math.min(20, Math.max(1, Number(sc.seconds) || 4)),
       speaker: '', prompt: String(sc.visualPrompt || sc.prompt || '').slice(0, 1200),
+      imageAssetId: sc.imageAssetId || null,
+      mode: sc.mode === 'image2video' ? 'image2video' : null,
       status: 'draft',
     }));
     const planId = newId('prj_');
