@@ -1,7 +1,7 @@
-import { api } from '../api.js';
-import { t, localized } from '../i18n.js';
-import { esc, toast, modal } from '../ui.js';
-import { state, loadProviders } from '../app.js';
+import { api } from '../api.js?v=my1ueate';
+import { t, localized } from '../i18n.js?v=my1ueate';
+import { esc, toast, modal } from '../ui.js?v=my1ueate';
+import { state, loadProviders } from '../app.js?v=my1ueate';
 
 export async function renderSettings(ctx) {
   const { view } = ctx;

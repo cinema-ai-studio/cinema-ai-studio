@@ -2,15 +2,17 @@
 // No server, no ffmpeg binary, no upload of the user's clips. The bytes never leave the page.
 //
 // How it works: each ready scene's video is played into a canvas at the chosen resolution,
-// the canvas is captured as a MediaStream, and MediaRecorder encodes that stream into a real
-// video file the user downloads. Chrome encodes H.264 in MP4 when it can, otherwise VP9/WebM.
-// Nothing here invents frames: a scene without a real video URL is skipped, never faked.
+// the canvas is captured as a MediaStream, the voiceover and music are mixed into the same
+// stream through WebAudio, and MediaRecorder encodes the result into a real video file the
+// user downloads. Chrome encodes H.264 + AAC in MP4 when it can, otherwise VP9/Opus in WebM.
+// Nothing here invents frames or sound: a scene without a real video URL is skipped, and an
+// audio track that fails to load is reported, never replaced with silence pretending to be it.
 
 const MIME_CANDIDATES = [
-  'video/mp4;codecs=avc1.42E01E',
+  'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
   'video/mp4',
-  'video/webm;codecs=vp9',
-  'video/webm;codecs=vp8',
+  'video/webm;codecs=vp9,opus',
+  'video/webm;codecs=vp8,opus',
   'video/webm',
 ];
 
@@ -50,14 +52,30 @@ function loadVideo(url) {
   });
 }
 
+function loadAudio(url, { loop = false, volume = 1 } = {}) {
+  return new Promise((resolve, reject) => {
+    const audio = document.createElement('audio');
+    audio.crossOrigin = 'anonymous';
+    audio.preload = 'auto';
+    audio.loop = loop;
+    audio.volume = Math.max(0, Math.min(1, volume));
+    audio.src = url;
+    audio.oncanplaythrough = () => resolve(audio);
+    audio.onerror = () => reject(new Error('audio-load-failed'));
+    // Some browsers never fire canplaythrough for very short clips; give them a nudge.
+    setTimeout(() => resolve(audio), 4000);
+  });
+}
+
 function waitFor(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
 /**
  * Render the timeline into a downloadable video file.
- * scenes: [{ id, videoUrl, duration }] in timeline order.
- * Returns { blob, mime, extension, seconds, scenes }.
+ * scenes: [{ id, videoUrl, duration, voiceUrl }] in timeline order.
+ * opts.audio: { musicUrl, musicVolume } mixed under the whole film.
+ * Returns { blob, mime, extension, seconds, scenes, audio: { music, voices } }.
  */
 export async function exportProject(scenes, opts = {}) {
   const width = opts.width || 1280;
@@ -76,6 +94,40 @@ export async function exportProject(scenes, opts = {}) {
   const ctx = canvas.getContext('2d', { alpha: false });
 
   const stream = canvas.captureStream(fps);
+
+  // ---- audio graph: everything audible also flows into the recorded stream
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  const audioCtx = AudioCtx ? new AudioCtx() : null;
+  let audioDest = null;
+  const audioNodes = [];
+  const audioReport = { music: false, voices: 0, failed: [] };
+
+  if (audioCtx) {
+    if (audioCtx.state === 'suspended') {
+      try { await audioCtx.resume(); } catch { /* the click that started us should cover this */ }
+    }
+    audioDest = audioCtx.createMediaStreamDestination();
+    audioDest.stream.getAudioTracks().forEach((track) => stream.addTrack(track));
+  }
+
+  const hookAudio = async (url, { loop = false, volume = 1 } = {}) => {
+    if (!audioCtx || !audioDest || !url) return null;
+    try {
+      const el = await loadAudio(url, { loop, volume });
+      const src = audioCtx.createMediaElementSource(el);
+      const gain = audioCtx.createGain();
+      gain.gain.value = volume;
+      src.connect(gain);
+      gain.connect(audioDest); // recorded
+      src.connect(audioCtx.destination); // audible while rendering
+      audioNodes.push({ el, src, gain });
+      return el;
+    } catch {
+      audioReport.failed.push(url);
+      return null;
+    }
+  };
+
   const recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 });
   const chunks = [];
   recorder.ondataavailable = (e) => {
@@ -89,7 +141,17 @@ export async function exportProject(scenes, opts = {}) {
   const stopped = new Promise((resolve) => {
     recorder.onstop = resolve;
   });
+
+  // Music starts with the film and loops under every scene.
+  const musicEl = opts.audio?.musicUrl
+    ? await hookAudio(opts.audio.musicUrl, { loop: true, volume: opts.audio.musicVolume ?? 0.18 })
+    : null;
+  if (musicEl) audioReport.music = true;
+
   recorder.start(1000);
+  if (musicEl) {
+    try { await musicEl.play(); } catch { /* keep recording video even if autoplay is refused */ }
+  }
 
   let drawn = 0;
   const started = performance.now();
@@ -104,9 +166,17 @@ export async function exportProject(scenes, opts = {}) {
       continue;
     }
     const seconds = Math.max(0.5, Math.min(Number(scene.duration) || video.duration || 4, video.duration || 8));
+
+    // The scene's own voiceover starts exactly when its picture does.
+    const voiceEl = scene.voiceUrl ? await hookAudio(scene.voiceUrl, { volume: 1 }) : null;
+    if (voiceEl) {
+      try { await voiceEl.play(); audioReport.voices += 1; } catch { audioReport.failed.push(scene.voiceUrl); }
+    }
+
     try {
       await video.play();
     } catch {
+      if (voiceEl) voiceEl.pause();
       onProgress({ phase: 'skipped', index: i, total: usable.length });
       continue;
     }
@@ -130,22 +200,30 @@ export async function exportProject(scenes, opts = {}) {
       });
       await waitFor(1000 / fps);
     }
+    if (voiceEl) voiceEl.pause();
     video.pause();
     video.removeAttribute('src');
     video.load();
   }
 
+  if (musicEl) musicEl.pause();
   await waitFor(250);
   recorder.stop();
   await stopped;
   stream.getTracks().forEach((track) => track.stop());
+  audioNodes.forEach(({ el, src, gain }) => {
+    try { el.pause(); src.disconnect(); gain.disconnect(); } catch { /* already torn down */ }
+  });
+  if (audioCtx) {
+    try { await audioCtx.close(); } catch { /* ignore */ }
+  }
 
   if (!drawn) throw new Error('no-frames-recorded');
 
   const blob = new Blob(chunks, { type: mime });
   const seconds = Math.round((performance.now() - started) / 100) / 10;
   onProgress({ phase: 'done', percent: 100 });
-  return { blob, mime, extension: extensionFor(mime), seconds, scenes: usable.length, bytes: blob.size };
+  return { blob, mime, extension: extensionFor(mime), seconds, scenes: usable.length, bytes: blob.size, audio: audioReport };
 }
 
 export function downloadBlob(blob, filename) {

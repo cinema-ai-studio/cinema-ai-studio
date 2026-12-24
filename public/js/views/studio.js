@@ -741,8 +741,9 @@ export async function renderStudio(ctx) {
       clientExportBtn.onclick = async () => {
         const project = state.projects.find((p) => p.id === projectId) || currentProject;
         const scenes = (project?.scenes || []).filter((sc) => sc.videoUrl).map((sc) => ({
-          id: sc.id, videoUrl: sc.videoUrl, duration: sc.duration,
+          id: sc.id, videoUrl: sc.videoUrl, duration: sc.duration, voiceUrl: sc.voiceUrl || null,
         }));
+        const musicAsset = (project?.assets || assets || []).find((a) => a.kind === 'music');
         if (!scenes.length) {
           toast(t('studio.clientExportNoScenes'), 'error');
           return;
@@ -755,6 +756,10 @@ export async function renderStudio(ctx) {
             width: 1280,
             height: 720,
             fps: 30,
+            audio: {
+              musicUrl: musicAsset?.url || null,
+              musicVolume: Number(project?.settings?.musicVolume ?? 0.18),
+            },
             onProgress: (p) => {
               if (label && p.percent != null) label.textContent = `${t('studio.clientExporting')} ${p.percent}%`;
             },

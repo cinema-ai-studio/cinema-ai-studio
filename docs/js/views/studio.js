@@ -1,8 +1,8 @@
-import { api } from '../api.js';
-import { exportProject, exportSupported, downloadBlob } from '../client-export.js';
-import { t, localized } from '../i18n.js';
-import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js';
-import { state, navigate, refreshMe } from '../app.js';
+import { api } from '../api.js?v=my1ueate';
+import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my1ueate';
+import { t, localized } from '../i18n.js?v=my1ueate';
+import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my1ueate';
+import { state, navigate, refreshMe } from '../app.js?v=my1ueate';
 
 const STATUS_ALIAS = { succeeded: 'ready', running: 'running', queued: 'queued', failed: 'failed', canceled: 'failed', draft: 'draft', ready: 'ready' };
 const STATUS_LABEL = (status) => {
@@ -741,8 +741,9 @@ export async function renderStudio(ctx) {
       clientExportBtn.onclick = async () => {
         const project = state.projects.find((p) => p.id === projectId) || currentProject;
         const scenes = (project?.scenes || []).filter((sc) => sc.videoUrl).map((sc) => ({
-          id: sc.id, videoUrl: sc.videoUrl, duration: sc.duration,
+          id: sc.id, videoUrl: sc.videoUrl, duration: sc.duration, voiceUrl: sc.voiceUrl || null,
         }));
+        const musicAsset = (project?.assets || assets || []).find((a) => a.kind === 'music');
         if (!scenes.length) {
           toast(t('studio.clientExportNoScenes'), 'error');
           return;
@@ -755,6 +756,10 @@ export async function renderStudio(ctx) {
             width: 1280,
             height: 720,
             fps: 30,
+            audio: {
+              musicUrl: musicAsset?.url || null,
+              musicVolume: Number(project?.settings?.musicVolume ?? 0.18),
+            },
             onProgress: (p) => {
               if (label && p.percent != null) label.textContent = `${t('studio.clientExporting')} ${p.percent}%`;
             },
