@@ -192,7 +192,7 @@ async function gradioPoll(config, job) {
   const headers = { Accept: 'text/event-stream', 'User-Agent': 'CinemaAIStudio/1.0' };
   if (config.token) headers.Authorization = `Bearer ${config.token}`;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 25000);
+  const timer = setTimeout(() => controller.abort(), Number(process.env.POLL_WINDOW_MS || 25000));
   let text = '';
   try {
     const res = await fetch(`${base}/gradio_api/call/${endpoint}/${job.providerJobId}`, {
