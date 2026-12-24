@@ -79,3 +79,22 @@ Next run, in order:
 3. `CLOUDFLARE_API_TOKEN=... npx wrangler deploy` → gives `https://cinema-ai-studio.<subdomain>.workers.dev`.
 4. Set `PUBLIC_BASE_URL` in `wrangler.toml` to that URL, redeploy, then register a user, connect the
    free Hugging Face Space provider with the vault token, and generate one clip live.
+
+## Cloudflare email-verification wall (24 Dec, 7:12 PM)
+
+The Cloudflare account cannot be verified from the managed inbox: every verification link comes
+back "Expired token" the moment it is used, including a token used through the API 20 seconds after
+the mail arrived (PUT /api/v4/user/email-verification?token=...). The pattern — a fresh token already
+expired, with no page visit in between — points at the mailbox following links on arrival, which
+consumes Cloudflare's single-use token. Until the account is verified, the dashboard is gated by a
+"Verify your account" modal and the token-creation API answers "Please verify your email", so no
+wrangler credential can exist.
+
+Consequence: the Workers build in `worker/` is complete and pushed but cannot be deployed from this
+account until verification succeeds. Options for the next run, in order:
+1. Verify the Cloudflare account by another route (a Cloudflare API-token login on an account that is
+   already verified, or a manual click by the user on a link that has not been scanned).
+2. Deploy the same Hono app to Supabase Edge Functions (Deno) instead: the Supabase account is
+   already verified through GitHub, so no email gate. That needs `worker/db.js` swapped from D1 to
+   Postgres (the project and credentials already exist) and the Supabase CLI with an access token.
+3. Serve the static SPA from GitHub Pages and point it at that function.
