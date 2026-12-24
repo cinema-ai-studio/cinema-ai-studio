@@ -25,8 +25,8 @@ function exportDims(aspect, res) {
 const MUSIC_LIBRARY = [
   { file: 'Fantasy_Choir_1.mp3', en: 'Choir - cinematic swell', ar: 'كورال - تصعيد سينمائي' },
   { file: 'ChoirChordsBassMaster.mp3', en: 'Choir and bass - documentary', ar: 'كورال وباس - وثائقي' },
-  { file: 'BattleLoop2.ogg', en: 'Percussion loop - action', ar: 'إيقاع - حركة' },
-  { file: 'Ancient_Power_Of_Serpents.ogg', en: 'Dark orchestral - drama', ar: 'أوركسترا داكنة - دراما' },
+  { file: 'BattleLoop2.mp3', en: 'Percussion loop - action', ar: 'إيقاع - حركة' },
+  { file: 'Ancient_Power_Of_Serpents.mp3', en: 'Dark orchestral - drama', ar: 'أوركسترا داكنة - دراما' },
 ];
 
 const STATUS_ALIAS = { succeeded: 'ready', running: 'running', queued: 'queued', failed: 'failed', canceled: 'failed', draft: 'draft', ready: 'ready' };

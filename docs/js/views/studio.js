@@ -1,9 +1,9 @@
-import { api } from '../api.js?v=my1yt55k';
-import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my1yt55k';
-import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my1yt55k';
-import { t, localized } from '../i18n.js?v=my1yt55k';
-import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my1yt55k';
-import { state, navigate, refreshMe } from '../app.js?v=my1yt55k';
+import { api } from '../api.js?v=my1ywkoh';
+import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my1ywkoh';
+import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my1ywkoh';
+import { t, localized } from '../i18n.js?v=my1ywkoh';
+import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my1ywkoh';
+import { state, navigate, refreshMe } from '../app.js?v=my1ywkoh';
 
 // Bundled CC0 music. The free serverless host cannot render music (no ffmpeg), so the app ships
 // a small library of public-domain tracks and mixes the chosen one in the browser export.
@@ -25,8 +25,8 @@ function exportDims(aspect, res) {
 const MUSIC_LIBRARY = [
   { file: 'Fantasy_Choir_1.mp3', en: 'Choir - cinematic swell', ar: 'كورال - تصعيد سينمائي' },
   { file: 'ChoirChordsBassMaster.mp3', en: 'Choir and bass - documentary', ar: 'كورال وباس - وثائقي' },
-  { file: 'BattleLoop2.ogg', en: 'Percussion loop - action', ar: 'إيقاع - حركة' },
-  { file: 'Ancient_Power_Of_Serpents.ogg', en: 'Dark orchestral - drama', ar: 'أوركسترا داكنة - دراما' },
+  { file: 'BattleLoop2.mp3', en: 'Percussion loop - action', ar: 'إيقاع - حركة' },
+  { file: 'Ancient_Power_Of_Serpents.mp3', en: 'Dark orchestral - drama', ar: 'أوركسترا داكنة - دراما' },
 ];
 
 const STATUS_ALIAS = { succeeded: 'ready', running: 'running', queued: 'queued', failed: 'failed', canceled: 'failed', draft: 'draft', ready: 'ready' };
