@@ -217,9 +217,12 @@ export async function renderStudio(ctx) {
           <div class="track">
             <div class="track-label">${esc(t('studio.musicTrack'))}</div>
             <div class="track-lane" id="music-lane">${
-              music
-                ? `<div class="clip music" style="width:100%"><b>${esc(music.meta?.mood || 'music')}</b><span>${esc(t('studio.musicTrack'))}</span></div>`
-                : `<span class="hint" style="padding:10px">—</span>`
+              (project.settings?.audioTracks || []).length
+                ? (project.settings.audioTracks || []).map((tr, i) => `<div class="clip music" data-track="${i}" style="width:${Math.max(48, Math.min(100, (Number(tr.span) || 6) * 8))}px">
+                    <b>${esc(String(tr.label || 'music').slice(0, 14))}</b><span>${esc(String(tr.start ?? 0))}${esc(t('common.seconds'))}</span></div>`).join('')
+                : music
+                  ? `<div class="clip music" style="width:100%"><b>${esc(music.meta?.mood || 'music')}</b><span>${esc(t('studio.musicTrack'))}</span></div>`
+                  : `<span class="hint" style="padding:10px">—</span>`
             }</div>
           </div>
         </div>
@@ -353,7 +356,10 @@ export async function renderStudio(ctx) {
           </select></div>
         <div class="field"><label class="label">${esc(t('studio.musicVolume'))}</label>
           <input class="input" id="music-volume" type="range" min="0" max="1" step="0.02" value="${project.settings?.musicVolume ?? 0.18}" /></div>
-        <div class="hint" style="text-align:center">${esc(localized({ ar: 'موسيقى مجانية بترخيص CC0 بتتخلط في التصدير على جهازك.', en: 'CC0 music, mixed into the film during the browser export.' }))}</div>`;
+        <div class="field"><label class="label">${esc(localized({ ar: 'بداية المسار (ثانية)', en: 'Track start (seconds)' }))}</label>
+          <input class="input" id="music-start" type="number" min="0" step="0.5" value="0" /></div>
+        <button class="btn" id="music-add" style="width:100%">${esc(localized({ ar: 'أضف المسار للتايم لاين', en: 'Add the track to the timeline' }))}</button>
+        <div class="hint" style="text-align:center">${esc(localized({ ar: 'موسيقى مجانية بترخيص CC0 بتتخلط في التصدير على جهازك. تقدر تضيف أكتر من مسار ببدايات مختلفة.', en: 'CC0 music, mixed into the film during the browser export. You can add more than one track at different starts.' }))}</div>`;
     } else if (tab === 'subtitles') {
       body = `
         <p class="card-sub">${esc(t('studio.subtitlesHint'))}</p>
@@ -800,6 +806,30 @@ export async function renderStudio(ctx) {
         }
       };
     }
+    const musicAdd = document.getElementById('music-add');
+    if (musicAdd) {
+      musicAdd.onclick = async () => {
+        const file = document.getElementById('music-track')?.value || '';
+        if (!file) { toast(localized({ ar: 'اختار مسار الأول.', en: 'Choose a track first.' }), 'error'); return; }
+        const start = Math.max(0, Number(document.getElementById('music-start')?.value || 0));
+        const entry = MUSIC_LIBRARY.find((m) => m.file === file);
+        const tracks = [...(project.settings?.audioTracks || []), {
+          url: new URL(`audio/${file}`, location.href).href,
+          label: entry ? localized({ ar: entry.ar, en: entry.en }) : file,
+          start,
+          span: Math.max(4, totalDuration() - start),
+          volume: Number(project.settings?.musicVolume ?? 0.18),
+        }];
+        project.settings = { ...(project.settings || {}), audioTracks: tracks };
+        try {
+          await api.put(`/api/projects/${project.id}`, { settings: project.settings });
+          toast(localized({ ar: 'المسار اتضاف للتايم لاين', en: 'Track added to the timeline' }), 'ok');
+          await refresh();
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      };
+    }
     const musicTrack = document.getElementById('music-track');
     if (musicTrack) {
       musicTrack.onchange = async () => {
@@ -869,9 +899,14 @@ export async function renderStudio(ctx) {
           };
           const pickedTrack = document.getElementById('music-track')?.value || project?.settings?.musicTrack || '';
           const pickedUrl = pickedTrack ? new URL(`audio/${pickedTrack}`, location.href).href : null;
+          const timelineTracks = (project?.settings?.audioTracks || []).map((tr) => ({
+            url: tr.url, start: Number(tr.start) || 0, volume: Number(tr.volume ?? project?.settings?.musicVolume ?? 0.18), loop: true,
+          }));
           const audioOpts = {
-            musicUrl: pickedUrl || musicAsset?.url || null,
+            // Timeline tracks win: the single music pick is only used when the timeline is empty.
+            musicUrl: timelineTracks.length ? null : (pickedUrl || musicAsset?.url || null),
             musicVolume: Number(project?.settings?.musicVolume ?? 0.18),
+            tracks: timelineTracks,
           };
           // WebCodecs first: it muxes picture and sound into one MP4. MediaRecorder is the
           // fallback, and it cannot carry the audio track, so it renders picture only.
