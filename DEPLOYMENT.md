@@ -98,3 +98,20 @@ account until verification succeeds. Options for the next run, in order:
    already verified through GitHub, so no email gate. That needs `worker/db.js` swapped from D1 to
    Postgres (the project and credentials already exist) and the Supabase CLI with an access token.
 3. Serve the static SPA from GitHub Pages and point it at that function.
+
+## Live deployment (24 Dec, 19:25 EET)
+
+- **App (user-facing SPA):** https://cinema-ai-studio.github.io/cinema-ai-studio/
+  Served by GitHub Pages from `main` / `/docs`. Hash routing, relative asset paths, so it works under the repo subpath.
+- **API + database:** Supabase Edge Function `app`
+  `https://yphzkwtxsykkoremyhue.supabase.co/functions/v1/app` — Hono app on Deno, Postgres over the session pooler (`env.PG`).
+  `/api/health` -> `{"status":"ok","db":"d1","users":N,"runtime":"workers"}` (the `db` field still says `d1` because the worker build is shared; the driver in use is postgres.js).
+- **Cross-origin:** `CORS_ORIGIN=https://cinema-ai-studio.github.io`, `CROSS_SITE=1` (session cookie `SameSite=None; Secure`), `credentials: 'include'` in `public/js/api.js`.
+  Both must be read from `Deno.env` in `supabase/functions/app/index.ts` — they were missing on the first deploy and login failed with "Failed to fetch".
+- **Secrets on the function:** `APP_SECRET`, `PUBLIC_BASE_URL`, `CORS_ORIGIN`, `CROSS_SITE`, `POLL_WINDOW_MS`.
+- **Redeploy:** `SUPABASE_ACCESS_TOKEN=… supabase functions deploy app --project-ref yphzkwtxsykkoremyhue --no-verify-jwt --yes`
+  (CLI binary is not installed persistently; download `supabase_linux_amd64` from the CLI releases into /tmp.)
+- **Rebuild order after any UI change:** `node scripts/build-edge.mjs` (regenerates the function copies) + regenerate `worker/static-assets.js` from `public/` + `node scripts/build-pages.mjs` (writes `docs/` with `js/config.js` pointing at the function), then push — Pages rebuilds `/docs` automatically.
+- **Push:** the clone has no configured remote. Push with the explicit SSH URL: `git push git@github.com:cinema-ai-studio/cinema-ai-studio.git main`.
+- **Edge URL serves the SPA as `text/plain`** (Supabase gateway overrides the content type), so the UI must come from Pages. The function is API-only in practice.
+- **Provider rows:** Hugging Face Space is the one connected provider. Runway, Luma and Kling are in the catalog with `disabled: true` and a bilingual `disabledReason`; `PUT /api/providers/:id` answers `409 PROVIDER_DISABLED` for them, and the settings view renders them as locked cards with the reason and no working Save.
