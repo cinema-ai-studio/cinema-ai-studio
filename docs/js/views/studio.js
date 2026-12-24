@@ -1,9 +1,9 @@
-import { api } from '../api.js?v=my1z3hyb';
-import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my1z3hyb';
-import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my1z3hyb';
-import { t, localized } from '../i18n.js?v=my1z3hyb';
-import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my1z3hyb';
-import { state, navigate, refreshMe } from '../app.js?v=my1z3hyb';
+import { api } from '../api.js?v=my1z6qmg';
+import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my1z6qmg';
+import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my1z6qmg';
+import { t, localized } from '../i18n.js?v=my1z6qmg';
+import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my1z6qmg';
+import { state, navigate, refreshMe } from '../app.js?v=my1z6qmg';
 
 // Bundled CC0 music. The free serverless host cannot render music (no ffmpeg), so the app ships
 // a small library of public-domain tracks and mixes the chosen one in the browser export.
@@ -899,13 +899,15 @@ export async function renderStudio(ctx) {
           };
           const pickedTrack = document.getElementById('music-track')?.value || project?.settings?.musicTrack || '';
           const pickedUrl = pickedTrack ? new URL(`audio/${pickedTrack}`, location.href).href : null;
-          const timelineTracks = project?.settings?.audioTracks || [];
-          // Only the first timeline track is mixed for now: passing the whole list to the encoder
-          // stalled the export at 38% in testing, and a film that never finishes is worse than one
-          // with a single music bed. The rest stay on the timeline, saved with the project.
+          const timelineTracks = (project?.settings?.audioTracks || []).map((tr) => ({
+            url: tr.url, start: Number(tr.start) || 0, volume: Number(tr.volume ?? project?.settings?.musicVolume ?? 0.18), loop: true,
+          }));
           const audioOpts = {
-            musicUrl: timelineTracks[0]?.url || pickedUrl || musicAsset?.url || null,
-            musicVolume: Number(timelineTracks[0]?.volume ?? project?.settings?.musicVolume ?? 0.18),
+            // Every timeline track is mixed at its own start. The single music pick is only used
+            // when the timeline has no tracks of its own.
+            musicUrl: timelineTracks.length ? null : (pickedUrl || musicAsset?.url || null),
+            musicVolume: Number(project?.settings?.musicVolume ?? 0.18),
+            tracks: timelineTracks,
           };
           // WebCodecs first: it muxes picture and sound into one MP4. MediaRecorder is the
           // fallback, and it cannot carry the audio track, so it renders picture only.

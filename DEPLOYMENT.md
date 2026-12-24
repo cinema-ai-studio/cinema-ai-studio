@@ -222,3 +222,15 @@ account until verification succeeds. Options for the next run, in order:
 - Routes: `GET /api/director/modes`, `POST /api/director/plan` (returns `plan.source` = `rules` or `model`, plus `note: MODEL_UNAVAILABLE`). Verified live: rules give 5/8/12 scenes; the model path returned 8 scenes with its own text.
 - `GET /api/longform/options`: computes clips, credits and queue minutes for 5/10/20/30/60 minutes from the provider's real 4 s clips and the user's balance, and marks each option feasible or locked with a bilingual reason. The dashboard card shows this arithmetic; nothing starts a run.
 - Not built: a true background queue (jobs advance on a request while the app is open), project versions, pre-export QC, multi-track mixing.
+
+## Free video providers checked (24 Dec) — do not re-research
+
+| Provider | API | Free / no card | Verdict |
+| --- | --- | --- | --- |
+| Hugging Face Spaces | Gradio API | Yes (ZeroGPU quota) | The one we use: `Lightricks/ltx-video-distilled`, ~4 s clips, 704x512 / 1088x832, no watermark. |
+| Dreamina (Jimeng) | Only via Volcengine / BytePlus, paid enterprise | No | No official free API; GitHub scrapers are reverse-engineered — not usable, do not wire. |
+| PixVerse | Yes, documented async API | No: credit-priced; free credits only through an AWS Activate application | Rejected: needs a paid plan. |
+| Adobe Firefly | Yes (`/v3/videos/generate`, Firefly Services) | No: enterprise/paid plan plus service credentials | Rejected. |
+| CogVideoX-Flash (Zhipu) | Yes, async `/videos/generations`, reachable (401 without a key) | Model is free (6 s, 480p/720p) but the key lives on Zhipu's platform with phone-gated signup; z.ai sells paid bundles | Rejected for now: signup needs a phone we cannot receive. |
+| Google Flow (her account) | No API, browser only | 50 credits/day, 10 s clips at 720p | Real capacity, but a separate browser route — not a button in the app. |
+| Other running Spaces | — | Only `multimodalart/wan2-1-fast` was live, image-to-video only (needs an input still) | Nothing to add. |
