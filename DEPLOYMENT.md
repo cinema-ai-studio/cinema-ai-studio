@@ -194,3 +194,16 @@ account until verification succeeds. Options for the next run, in order:
 - One dashboard gathers every working entry point: film from a topic, text to video, image to video, Arabic voice studio, synced subtitles, music library, MP4 export, saved projects. Voice / subtitles / music / export cards deep-link into the studio with `#/studio/<id>/<tab>` — the tab must be a **hash segment**, not a query inside the hash, or `parseRoute` hands the whole `id?tab=…` to the project fetch and the studio renders empty.
 - A second section lists what is locked, with the reason and a disabled button: dubbing, Egyptian and Gulf accents, shorts from a long video, enhancement, the ad studio, the multitrack timeline, true 4K. Keep this in step with what the product can actually do — main has given her this list.
 - Icons: `public/js/ui.js` only exports dashboard, templates, settings, plans, plus, play, pause, spark, menu, globe, film. Anything else renders as `undefined`.
+
+## Timeline audio tracks (24 Dec, 21:43 EET)
+
+- The studio's audio tab adds a track to the timeline with its own start and volume; tracks render as clips on the music lane and are saved in `project.settings.audioTracks`.
+- **Only the first timeline track is mixed.** Handing the whole list to `exportProjectMp4` (the `tracks` option, which exists and works per-clip) stalled the export at 38% on the live site, twice. The export therefore passes the first track as `musicUrl`. Do not re-enable the list until a full export with two tracks has been watched to completion.
+- **Music files must be small and uniform.** A 320 kbps 53-second MP3 stalled the same export; the four CC0 tracks are now 128 kbps, 44.1 kHz, 45 s MP3s (`public/audio/`, see `LICENSES.md`). A track that stalls the encoder is invisible in testing until someone tries to export it.
+- Verified after the fix: export with the choir track completes — 720x1280, H.264 + Opus, audio present.
+
+## Still to build
+
+1. Project versions and pre-export QC (duration, audio level, subtitle timing).
+2. Multi-track mixing that survives a real export.
+3. Shorts from a long video, enhancement — locked on the dashboard with reasons.
