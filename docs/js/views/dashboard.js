@@ -1,7 +1,7 @@
-import { api } from '../api.js?v=my1y6y80';
-import { t, localized } from '../i18n.js?v=my1y6y80';
-import { esc, icons, fmtDate, toast, modal } from '../ui.js?v=my1y6y80';
-import { createProjectDialog, state, navigate } from '../app.js?v=my1y6y80';
+import { api } from '../api.js?v=my1y9kys';
+import { t, localized } from '../i18n.js?v=my1y9kys';
+import { esc, icons, fmtDate, toast, modal } from '../ui.js?v=my1y9kys';
+import { createProjectDialog, state, navigate } from '../app.js?v=my1y9kys';
 
 export async function renderDashboard(ctx) {
   const { view } = ctx;
@@ -131,7 +131,7 @@ export async function renderDashboard(ctx) {
       if (kind === 'topic') return topicDialog();
       if (kind === 't2v' || kind === 'i2v') return createProjectDialog();
       if (kind === 'projects') { view.querySelector('#project-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
-      if (kind === 'voice') return openStudio('audio');
+      if (kind === 'voice') return openStudio('voice');
       if (kind === 'subs') return openStudio('subtitles');
       if (kind === 'music' || kind === 'export') return openStudio('export');
       return openStudio();

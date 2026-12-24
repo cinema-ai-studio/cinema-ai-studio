@@ -131,7 +131,7 @@ export async function renderDashboard(ctx) {
       if (kind === 'topic') return topicDialog();
       if (kind === 't2v' || kind === 'i2v') return createProjectDialog();
       if (kind === 'projects') { view.querySelector('#project-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
-      if (kind === 'voice') return openStudio('audio');
+      if (kind === 'voice') return openStudio('voice');
       if (kind === 'subs') return openStudio('subtitles');
       if (kind === 'music' || kind === 'export') return openStudio('export');
       return openStudio();
