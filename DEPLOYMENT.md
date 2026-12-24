@@ -115,3 +115,10 @@ account until verification succeeds. Options for the next run, in order:
 - **Push:** the clone has no configured remote. Push with the explicit SSH URL: `git push git@github.com:cinema-ai-studio/cinema-ai-studio.git main`.
 - **Edge URL serves the SPA as `text/plain`** (Supabase gateway overrides the content type), so the UI must come from Pages. The function is API-only in practice.
 - **Provider rows:** Hugging Face Space is the one connected provider. Runway, Luma and Kling are in the catalog with `disabled: true` and a bilingual `disabledReason`; `PUT /api/providers/:id` answers `409 PROVIDER_DISABLED` for them, and the settings view renders them as locked cards with the reason and no working Save.
+
+## Open work (as of 24 Dec, 19:33 EET)
+
+1. **Client-side export with WebCodecs / ffmpeg.wasm.** Server export runs ffmpeg in `server/export.js`, which a serverless host cannot do (no ffmpeg binary, request time limits). The plan is a browser-side MP4 renderer: `VideoEncoder` + `mp4-muxer` over the canvas timeline, with ffmpeg.wasm as the fallback. Nothing built yet.
+2. **Locked provider rows still render a greyed Save button.** It is `disabled` and does nothing; hiding it on `provider.disabled` cards is a one-line change in `public/js/views/settings.js`.
+3. **Static asset cache.** GitHub Pages sends `cache-control: max-age=600`, so a deploy can look unapplied in a browser that already loaded the modules. Verify UI changes in a fresh browser profile, or add a build stamp to `index.html` and the module URLs.
+4. **Test account on the live deployment:** `shaimaa@cinema.test` / `cinema12345`, 56 credits, one project `prj_cd90e69a-b4bc-4f30-b192-f0524f6ab346` with one real generated scene.
