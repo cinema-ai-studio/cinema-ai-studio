@@ -1,12 +1,12 @@
-import { api, ApiError } from './api.js?v=my1ynm6f';
-import { setLocale, t, getLocale } from './i18n.js?v=my1ynm6f';
-import { icons, esc, initials, toast } from './ui.js?v=my1ynm6f';
-import { renderAuth } from './views/auth.js?v=my1ynm6f';
-import { renderDashboard } from './views/dashboard.js?v=my1ynm6f';
-import { renderStudio } from './views/studio.js?v=my1ynm6f';
-import { renderTemplates } from './views/templates.js?v=my1ynm6f';
-import { renderSettings } from './views/settings.js?v=my1ynm6f';
-import { renderPlans } from './views/plans.js?v=my1ynm6f';
+import { api, ApiError } from './api.js?v=my1yt55k';
+import { setLocale, t, getLocale } from './i18n.js?v=my1yt55k';
+import { icons, esc, initials, toast } from './ui.js?v=my1yt55k';
+import { renderAuth } from './views/auth.js?v=my1yt55k';
+import { renderDashboard } from './views/dashboard.js?v=my1yt55k';
+import { renderStudio } from './views/studio.js?v=my1yt55k';
+import { renderTemplates } from './views/templates.js?v=my1yt55k';
+import { renderSettings } from './views/settings.js?v=my1yt55k';
+import { renderPlans } from './views/plans.js?v=my1yt55k';
 
 export const state = {
   me: null,
