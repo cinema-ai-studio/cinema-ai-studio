@@ -65,6 +65,10 @@ async function fetchJson(url, opts = {}, timeoutMs = 60000) {
 const GRADIO_PRESETS = {
   'Lightricks/ltx-video-distilled': {
     label: 'LTX-Video 13B (Lightricks, ZeroGPU)',
+    // The Space is public. Sending an account token ties every call to that account's ZeroGPU
+    // quota, which runs out after a handful of clips and then answers "no video was returned".
+    // Anonymous calls to the same public Space keep working, so this preset never sends a token.
+    publicNoAuth: true,
     endpoints: { text: 'text_to_video', image: 'image_to_video' },
     build(req, kind) {
       const { width, height } = dimsFor(req.aspect, req.resolution);
@@ -73,7 +77,10 @@ const GRADIO_PRESETS = {
         req.prompt || '',
         req.negativePrompt || DEFAULT_NEGATIVE,
       ];
-      const imageArg = kind === 'image' ? { path: req.imageUrl } : null;
+      // Gradio needs a full FileData object; a bare {path} makes the Space return no video.
+      const imageArg = kind === 'image' && req.imageUrl
+        ? { path: req.imageUrl, url: req.imageUrl, meta: { _type: 'gradio.FileData' } }
+        : null;
       return [
         ...common,
         imageArg,
@@ -165,7 +172,7 @@ async function gradioSubmit(config, request) {
   const endpoint = preset.endpoints[kind];
   const base = spaceBase(spaceId);
   const headers = { 'Content-Type': 'application/json', 'User-Agent': 'CinemaAIStudio/1.0' };
-  if (config.token) headers.Authorization = `Bearer ${config.token}`;
+  if (config.token && !preset.publicNoAuth) headers.Authorization = `Bearer ${config.token}`;
   const data = preset.build({ ...request, imageUrl: request.imageUrl }, kind);
   const res = await fetchJson(`${base}/gradio_api/call/${endpoint}`, {
     method: 'POST',
@@ -190,7 +197,8 @@ async function gradioPoll(config, job) {
   const base = meta.base || spaceBase(config.spaceId || 'Lightricks/ltx-video-distilled');
   const endpoint = meta.endpoint || 'text_to_video';
   const headers = { Accept: 'text/event-stream', 'User-Agent': 'CinemaAIStudio/1.0' };
-  if (config.token) headers.Authorization = `Bearer ${config.token}`;
+  const preset = GRADIO_PRESETS[meta.spaceId || config.spaceId || 'Lightricks/ltx-video-distilled'];
+  if (config.token && !(preset && preset.publicNoAuth)) headers.Authorization = `Bearer ${config.token}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Number(process.env.POLL_WINDOW_MS || 25000));
   let text = '';

@@ -374,11 +374,13 @@ app.post('/api/upload', async (c) => {
     id, user.id, 'image', mime, btoa(binary), nowIso(),
   ]);
   const url = mediaUrl(c, id);
+  const assetId = newId('ast_');
   await run(c.env, 'INSERT INTO assets (id, user_id, project_id, scene_id, kind, path, url, meta, created_at) VALUES (?,?,?,?,?,?,?,?,?)', [
-    newId('ast_'), user.id, c.req.query('projectId') || null, c.req.query('sceneId') || null, 'image', null, url,
+    assetId, user.id, c.req.query('projectId') || null, c.req.query('sceneId') || null, 'image', null, url,
     JSON.stringify({ mime, bytes: buf.length }), nowIso(),
   ]);
-  return json(c, { asset: { id, url } });
+  // id is the asset row: that is what /api/generate resolves for image-to-video.
+  return json(c, { asset: { id: assetId, mediaId: id, url } });
 });
 
 // ---------------------------------------------------------------- generation
