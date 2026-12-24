@@ -7,7 +7,8 @@ let out = src
   .replace("from 'hono/cookie';", "from 'npm:hono@4/cookie';")
   .replace("from '../server/providers.js'", "from '../../../server/providers.js'")
   .replace("from '../server/templates.js'", "from '../../../server/templates.js'")
-  .replace("from '../server/subtitles.js'", "from '../../../server/subtitles.js'");
+  .replace("from '../server/subtitles.js'", "from '../../../server/subtitles.js'")
+  .replace("from '../server/planner.js'", "from '../../../server/planner.js'");
 
 fs.writeFileSync('supabase/functions/app/app-edge.js', out);
 fs.copyFileSync('worker/db.js', 'supabase/functions/app/db.js');

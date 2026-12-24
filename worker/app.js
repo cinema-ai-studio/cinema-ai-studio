@@ -6,6 +6,7 @@ import { all, get, run, ensureSchema } from './db.js';
 import { hashPassword, verifyPassword, encryptJson, decryptJson, maskSecret, newId, randomToken } from './crypto.js';
 import { PROVIDER_CATALOG, catalogEntry, publicCatalog } from '../server/providers.js';
 import { TEMPLATES } from '../server/templates.js';
+import { STYLES, CAMERA_MOVES, GRADES, QUALITY, TRANSITIONS, SPEEDS, planScenes, composePrompt, composeNegative } from '../server/planner.js';
 import { cuesFromScenes, toSrt, toVtt } from '../server/subtitles.js';
 import { STATIC, TYPES } from './static-assets.js';
 
@@ -394,18 +395,87 @@ async function pickProvider(c, userId, mode) {
   return null;
 }
 
+// What the app can do on its own, and what the connected provider can actually deliver.
+// The provider half is written from what the free Space accepts, not from what we wish it did.
+app.get('/api/capabilities', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  const row = await get(c.env, "SELECT provider FROM provider_configs WHERE user_id = ? AND status = 'connected' ORDER BY updated_at DESC LIMIT 1", [user.id]);
+  const provider = row?.provider || null;
+  const space = provider === 'huggingface_space';
+  return json(c, {
+    controls: { styles: STYLES, cameras: CAMERA_MOVES, grades: GRADES, quality: QUALITY, transitions: TRANSITIONS, speeds: SPEEDS },
+    provider: {
+      id: provider,
+      label: space ? 'Hugging Face Space (free)' : provider,
+      maxWidth: space ? 1088 : null,
+      maxHeight: space ? 1088 : null,
+      maxDuration: space ? 10 : null,
+      resolutionNote: space
+        ? 'The free Space generates at most 1088 px on the long side. Anything larger is upscaled at export, not generated.'
+        : null,
+      true4k: false,
+      characterConsistency: false,
+      characterNote: space
+        ? 'This Space is text-to-video only: each shot is generated on its own, so the same character will not look identical across scenes. Keeping a character requires an image-to-video provider with reference images.'
+        : null,
+      photorealMotion: 'partial',
+      motionNote: space
+        ? 'Motion is real model output, but this distilled model favours stylised movement; long, complex human action drifts.'
+        : null,
+    },
+  });
+});
+
+app.post('/api/plan', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  const body = await c.req.json().catch(() => ({}));
+  const { projectId, script, maxScenes, style, camera, duration, transition } = body;
+  const project = await get(c.env, 'SELECT * FROM projects WHERE id = ? AND user_id = ?', [projectId, user.id]);
+  if (!project) return err(c, 404, 'NOT_FOUND', 'Project not found.');
+  const planned = planScenes(script, { maxScenes, style, camera, duration, transition });
+  if (!planned.length) return err(c, 400, 'SCRIPT_REQUIRED', 'Write the script or the idea first, then plan the scenes.');
+  const scenes = planned.map((sc, i) => ({
+    id: newId('scn_'),
+    order: i,
+    text: sc.text,
+    subtitle: sc.subtitle,
+    prompt: composePrompt({ shot: `${sc.shot}: ${sc.text}`, style: sc.style, camera: sc.cameraMove }),
+    shot: sc.shot,
+    cameraMove: sc.cameraMove,
+    style: sc.style,
+    duration: sc.duration,
+    transition: sc.transition,
+    speed: 1,
+    status: 'draft',
+    speaker: '',
+  }));
+  const settings = JSON.parse(project.settings || '{}');
+  const nextSettings = { ...settings, style: style || settings.style || 'cinematic', plannedAt: nowIso(), sourceScript: String(script).slice(0, 4000) };
+  await run(c.env, 'UPDATE projects SET scenes = ?, settings = ?, updated_at = ? WHERE id = ?', [JSON.stringify(scenes), JSON.stringify(nextSettings), nowIso(), projectId]);
+  return json(c, { scenes, count: scenes.length });
+});
+
 app.post('/api/generate', async (c) => {
   const user = await requireUser(c);
   if (!user) return;
   const body = await c.req.json().catch(() => ({}));
-  const { projectId, sceneId, mode, prompt, negativePrompt, duration, resolution, imageAssetId } = body;
+  const { projectId, sceneId, mode, prompt, negativePrompt, duration, resolution, imageAssetId, style, cameraMove, quality } = body;
   const project = await get(c.env, 'SELECT * FROM projects WHERE id = ? AND user_id = ?', [projectId, user.id]);
   if (!project) return err(c, 404, 'NOT_FOUND', 'Project not found.');
   const scenes = JSON.parse(project.scenes || '[]');
   const scene = scenes.find((s) => s.id === sceneId);
   if (!scene) return err(c, 404, 'SCENE_NOT_FOUND', 'Scene not found in this project.');
-  const text = String(prompt || scene.prompt || scene.text || '').trim();
-  if (!text) return err(c, 400, 'PROMPT_REQUIRED', 'Write the prompt that describes the shot first.');
+  const rawShot = String(prompt || scene.prompt || scene.text || '').trim();
+  if (!rawShot) return err(c, 400, 'PROMPT_REQUIRED', 'Write the prompt that describes the shot first.');
+  const useStyle = style || scene.style || 'cinematic';
+  const useCamera = cameraMove || scene.cameraMove || 'static';
+  const useQuality = quality || 'standard';
+  // The provider gets the shot plus the style and camera vocabulary, so the controls change the
+  // actual request instead of only decorating the UI.
+  const text = composePrompt({ shot: rawShot, style: useStyle, camera: useCamera });
+  const negText = composeNegative({ style: useStyle, extra: negativePrompt || '' });
   const kind = mode === 'image2video' ? 'image2video' : 'text2video';
   const provider = await pickProvider(c, user.id, kind);
   if (!provider) {
@@ -426,7 +496,8 @@ app.post('/api/generate', async (c) => {
   }
   const jobId = newId('job_');
   const ts = nowIso();
-  const request = { prompt: text, negativePrompt: negativePrompt || '', duration: seconds, resolution: resolution || '720p', aspect: project.aspect, mode: kind, imageUrl };
+  const wantedResolution = resolution || (useQuality === 'draft' ? '512' : useQuality === 'high' || useQuality === 'ultra' ? '1080p' : '720p');
+  const request = { prompt: text, negativePrompt: negText, duration: seconds, resolution: wantedResolution, aspect: project.aspect, mode: kind, imageUrl, style: useStyle, cameraMove: useCamera, quality: useQuality };
   await run(c.env, 'INSERT INTO jobs (id, user_id, project_id, scene_id, type, provider, status, progress, request, result, credits_cost, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', [
     jobId, user.id, projectId, sceneId, 'video', provider.row.provider, 'queued', 2, JSON.stringify(request), '{}', cost, ts, ts,
   ]);
@@ -434,7 +505,7 @@ app.post('/api/generate', async (c) => {
   await run(c.env, 'INSERT INTO credit_ledger (id, user_id, delta, reason, job_id, created_at) VALUES (?,?,?,?,?,?)', [
     newId('led_'), user.id, -cost, `video:${sceneId}`, jobId, ts,
   ]);
-  const next = scenes.map((s) => (s.id === sceneId ? { ...s, status: 'queued', prompt: text } : s));
+  const next = scenes.map((s) => (s.id === sceneId ? { ...s, status: 'queued', prompt: rawShot, composedPrompt: text, style: useStyle, cameraMove: useCamera, quality: useQuality } : s));
   await run(c.env, 'UPDATE projects SET scenes = ?, updated_at = ? WHERE id = ?', [JSON.stringify(next), ts, projectId]);
   return json(c, { job: { id: jobId, status: 'queued', provider: provider.row.provider, creditsCost: cost } });
 });

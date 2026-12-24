@@ -27,6 +27,9 @@ export async function renderStudio(ctx) {
 
   const voices = (await api.get('/api/voices')).voices;
   const moods = (await api.get('/api/moods')).moods;
+  const capData = await api.get('/api/capabilities');
+  const caps = capData.controls;
+  const providerCaps = capData.provider;
 
   async function load() {
     const data = await api.get(`/api/projects/${projectId}`);
@@ -227,6 +230,15 @@ export async function renderStudio(ctx) {
     if (tab === 'generate') {
       body = `
         ${hasProvider ? '' : providerNotice()}
+        <div class="notice blue" style="font-size:12px">
+          <b>${esc(t('studio.planTitle'))}</b>
+          <textarea class="textarea" id="script-input" style="min-height:64px;margin-top:6px" placeholder="${esc(t('studio.planHint'))}">${esc(project.settings?.sourceScript || '')}</textarea>
+          <div style="display:flex;gap:8px;margin-top:6px">
+            <input class="input" id="plan-count" type="number" min="1" max="12" value="${Math.min(6, Math.max(1, (project.scenes || []).length || 4))}" style="width:70px" />
+            <button class="btn sm primary" id="plan-btn">${esc(t('studio.planButton'))}</button>
+          </div>
+          <div style="margin-top:6px">${esc(t('studio.planNote'))}</div>
+        </div>
         <div class="field"><label class="label">${esc(t('studio.mode'))}</label>
           <select class="select" id="mode-select">
             <option value="text2video" ${mode === 'text2video' ? 'selected' : ''}>${esc(t('studio.mode.text'))}</option>
@@ -240,12 +252,33 @@ export async function renderStudio(ctx) {
         <div class="field"><label class="label">${esc(t('studio.negative'))}</label>
           <input class="input" id="negative-input" value="${esc(s.negativePrompt || '')}" />
         </div>
+        <div class="field"><label class="label">${esc(t('studio.style'))}</label>
+          <select class="select" id="style-select">
+            ${caps.styles.map((st) => `<option value="${esc(st.id)}" ${(s.style || project.settings?.style || 'cinematic') === st.id ? 'selected' : ''}>${esc(localized(st.name))}</option>`).join('')}
+          </select></div>
+        <div class="field"><label class="label">${esc(t('studio.camera'))}</label>
+          <select class="select" id="camera-select">
+            ${caps.cameras.map((c) => `<option value="${esc(c.id)}" ${(s.cameraMove || 'static') === c.id ? 'selected' : ''}>${esc(localized(c.name))}</option>`).join('')}
+          </select></div>
+        <div class="field"><label class="label">${esc(t('studio.quality'))}</label>
+          <select class="select" id="quality-select">
+            ${caps.quality.map((q) => `<option value="${esc(q.id)}" ${(s.quality || 'standard') === q.id ? 'selected' : ''}>${esc(localized(q.name))}</option>`).join('')}
+          </select>
+          <span class="hint" id="quality-hint">${esc(providerCaps.resolutionNote || '')}</span></div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
           <div class="field"><label class="label">${esc(t('studio.duration'))}</label>
-            <input class="input" id="duration-input" type="number" min="1" max="10" step="1" value="${s.duration || 4}" /></div>
-          <div class="field"><label class="label">${esc(t('studio.resolution'))}</label>
-            <select class="select" id="resolution-select">
-              <option value="720p">720p</option><option value="1080p">1080p</option><option value="4k">4K</option>
+            <input class="input" id="duration-input" type="number" min="1" max="${providerCaps.maxDuration || 10}" step="1" value="${s.duration || 4}" /></div>
+          <div class="field"><label class="label">${esc(t('studio.aspect'))}</label>
+            <div class="input" style="display:flex;align-items:center">${esc(project.aspect || '16:9')}</div></div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <div class="field"><label class="label">${esc(t('studio.transition'))}</label>
+            <select class="select" id="transition-select">
+              ${caps.transitions.map((tr) => `<option value="${esc(tr.id)}" ${(s.transition || 'cut') === tr.id ? 'selected' : ''}>${esc(localized(tr.name))}</option>`).join('')}
+            </select></div>
+          <div class="field"><label class="label">${esc(t('studio.speed'))}</label>
+            <select class="select" id="speed-select">
+              ${caps.speeds.map((sp) => `<option value="${sp.id}" ${Number(s.speed || 1) === Number(sp.id) ? 'selected' : ''}>${esc(localized(sp.name))}</option>`).join('')}
             </select></div>
         </div>
         ${
@@ -631,6 +664,46 @@ export async function renderStudio(ctx) {
         }
       };
     }
+    const planBtn = document.getElementById('plan-btn');
+    if (planBtn) {
+      planBtn.onclick = async () => {
+        const script = document.getElementById('script-input')?.value || '';
+        planBtn.disabled = true;
+        try {
+          const result = await api.post('/api/plan', {
+            projectId,
+            script,
+            maxScenes: Number(document.getElementById('plan-count')?.value) || 4,
+            style: document.getElementById('style-select')?.value || project.settings?.style || 'cinematic',
+            camera: 'auto',
+            duration: Number(document.getElementById('duration-input')?.value) || 4,
+            transition: document.getElementById('transition-select')?.value || 'cut',
+          });
+          toast(t('studio.planDone', { n: result.count }), 'ok');
+          selectedId = result.scenes[0]?.id || null;
+          await refresh();
+        } catch (err) {
+          toast(err.message, 'error');
+        } finally {
+          planBtn.disabled = false;
+        }
+      };
+    }
+    ['style-select', 'camera-select', 'quality-select', 'transition-select', 'speed-select', 'duration-input'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.onchange = () => {
+        const sc = scene();
+        if (!sc) return;
+        if (id === 'style-select') sc.style = el.value;
+        if (id === 'camera-select') sc.cameraMove = el.value;
+        if (id === 'quality-select') sc.quality = el.value;
+        if (id === 'transition-select') sc.transition = el.value;
+        if (id === 'speed-select') sc.speed = Number(el.value) || 1;
+        if (id === 'duration-input') sc.duration = Number(el.value) || 4;
+        scheduleSave();
+      };
+    });
     const genBtn = document.getElementById('generate-btn');
     if (genBtn) {
       genBtn.onclick = async () => {
@@ -645,7 +718,9 @@ export async function renderStudio(ctx) {
             prompt: s.prompt || s.text,
             negativePrompt: s.negativePrompt || '',
             duration: s.duration || 4,
-            resolution: document.getElementById('resolution-select')?.value || '720p',
+            style: document.getElementById('style-select')?.value || 'cinematic',
+            cameraMove: document.getElementById('camera-select')?.value || 'static',
+            quality: document.getElementById('quality-select')?.value || 'standard',
             imageAssetId: s.imageAssetId || null,
           });
           toast(t('toast.generatingStarted'), 'ok');
@@ -741,7 +816,14 @@ export async function renderStudio(ctx) {
       }
       clientExportBtn.onclick = async () => {
         const scenes = (project?.scenes || []).filter((sc) => sc.videoUrl).map((sc) => ({
-          id: sc.id, videoUrl: sc.videoUrl, duration: sc.duration, voiceUrl: sc.voiceUrl || null,
+          id: sc.id,
+          videoUrl: sc.videoUrl,
+          duration: sc.duration,
+          voiceUrl: sc.voiceUrl || null,
+          speed: Number(sc.speed) || 1,
+          transition: sc.transition || 'cut',
+          grade: sc.grade || project?.settings?.grade || project?.settings?.style || 'cinematic',
+          gradeFilter: (caps.grades.find((g) => g.id === (sc.grade || project?.settings?.grade || project?.settings?.style || 'cinematic')) || {}).filter || 'none',
         }));
         const musicAsset = (project?.assets || assets || []).find((a) => a.kind === 'music');
         if (!scenes.length) {

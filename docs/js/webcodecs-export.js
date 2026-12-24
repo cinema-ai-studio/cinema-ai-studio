@@ -9,7 +9,7 @@
 // A scene without a real video URL is skipped; a track that will not load is reported, never
 // replaced with silence pretending to be it.
 
-import { Muxer, ArrayBufferTarget } from './vendor/mp4-muxer.js?v=my1v0joo';
+import { Muxer, ArrayBufferTarget } from './vendor/mp4-muxer.js?v=my1vtueo';
 
 const VIDEO_CODECS = ['avc1.42E01E', 'avc1.4D401F', 'avc1.640028'];
 const AUDIO_CODECS = ['opus'];
@@ -130,33 +130,64 @@ export async function exportProjectMp4(scenes, opts = {}) {
   let cursorUs = 0;
   let renderedScenes = 0;
 
+  // Every clip is opened once, up front, so a crossfade can show two shots in the same frame.
+  const clips = [];
+  for (let i = 0; i < usable.length; i += 1) {
+    try {
+      clips[i] = await loadVideo(usable[i].videoUrl);
+    } catch {
+      clips[i] = null;
+      onProgress({ phase: 'skipped', index: i, total: usable.length });
+    }
+  }
+
+  const paint = (video, scene, alpha = 1) => {
+    const vw = video.videoWidth || width;
+    const vh = video.videoHeight || height;
+    const scale = Math.max(width / vw, height / vh);
+    const dw = vw * scale;
+    const dh = vh * scale;
+    ctx2d.save();
+    ctx2d.globalAlpha = alpha;
+    const filter = scene.gradeFilter && scene.gradeFilter !== 'none' ? scene.gradeFilter : 'none';
+    ctx2d.filter = filter; // real pixel work: the grade is baked into every encoded frame
+    ctx2d.drawImage(video, (width - dw) / 2, (height - dh) / 2, dw, dh);
+    ctx2d.restore();
+  };
+
+  const totalFrames = usable.reduce((acc, sc) => {
+    const speed = Number(sc.speed) || 1;
+    const dur = Number(sc.duration) || 4;
+    return acc + Math.max(1, Math.round((dur / speed) * fps));
+  }, 0);
+
   for (let i = 0; i < usable.length; i += 1) {
     const scene = usable[i];
-    let video;
-    try {
-      video = await loadVideo(scene.videoUrl);
-    } catch {
-      onProgress({ phase: 'skipped', index: i, total: usable.length });
-      continue;
-    }
-    const clipDur = Math.min(
-      Number(scene.duration) || video.duration || 4,
-      video.duration || Number(scene.duration) || 4,
-    );
-    const frames = Math.max(1, Math.round(clipDur * fps));
-    for (let f = 0; f < frames; f += 1) {
-      await seekTo(video, f / fps);
-      const vw = video.videoWidth || width;
-      const vh = video.videoHeight || height;
-      const scale = Math.max(width / vw, height / vh);
-      const dw = vw * scale;
-      const dh = vh * scale;
+    const video = clips[i];
+    if (!video) continue;
+    const speed = Math.max(0.25, Math.min(4, Number(scene.speed) || 1));
+    const sourceDur = Math.min(Number(scene.duration) || video.duration || 4, video.duration || Number(scene.duration) || 4);
+    const outFrames = Math.max(1, Math.round((sourceDur / speed) * fps));
+    const fadeFrames = scene.transition === 'fade' && i > 0 && clips[i - 1] ? Math.min(12, Math.floor(outFrames / 3)) : 0;
+    const prevVideo = fadeFrames ? clips[i - 1] : null;
+
+    for (let f = 0; f < outFrames; f += 1) {
+      // Speed is a real timeline operation: slow motion samples the source slower than real time,
+      // time-lapse skips ahead, and the output length changes with it.
+      await seekTo(video, (f / fps) * speed);
       ctx2d.fillStyle = '#05050a';
       ctx2d.fillRect(0, 0, width, height);
-      try {
-        ctx2d.drawImage(video, (width - dw) / 2, (height - dh) / 2, dw, dh);
-      } catch {
-        /* a frame the browser refuses to paint; keep the timeline moving */
+      if (prevVideo && f < fadeFrames) {
+        const alpha = (f + 1) / (fadeFrames + 1);
+        try {
+          await seekTo(prevVideo, Math.max(0, (prevVideo.duration || 1) - 0.05));
+        } catch {
+          /* the previous shot keeps its last painted frame */
+        }
+        paint(prevVideo, usable[i - 1], 1);
+        paint(video, scene, alpha);
+      } else {
+        paint(video, scene, 1);
       }
       const frame = new VideoFrame(canvas, { timestamp: cursorUs, duration: frameDur });
       videoEncoder.encode(frame, { keyFrame: frameIndex % (fps * 2) === 0 });
@@ -167,12 +198,20 @@ export async function exportProjectMp4(scenes, opts = {}) {
         phase: 'video',
         index: i,
         total: usable.length,
-        percent: Math.min(80, Math.round((frameIndex / (usable.reduce((acc, sc) => acc + Math.max(1, Math.round((Number(sc.duration) || 4) * fps)), 0))) * 80)),
+        percent: Math.min(80, Math.round((frameIndex / Math.max(1, totalFrames)) * 80)),
       });
     }
     renderedScenes += 1;
-    video.removeAttribute('src');
-    video.load();
+  }
+
+  for (const clip of clips) {
+    if (!clip) continue;
+    try {
+      clip.removeAttribute('src');
+      clip.load();
+    } catch {
+      /* already torn down */
+    }
   }
 
   if (!frameIndex) throw new Error('no-frames-encoded');
@@ -191,7 +230,8 @@ export async function exportProjectMp4(scenes, opts = {}) {
     const offline = new OfflineAudioContext(channels, Math.max(1, Math.ceil(totalSeconds * sampleRate)), sampleRate);
     let sceneStart = 0;
     for (const scene of usable) {
-      const clipDur = Math.min(Number(scene.duration) || 4, Number(scene.duration) || 4);
+      const speed = Math.max(0.25, Math.min(4, Number(scene.speed) || 1));
+      const clipDur = (Number(scene.duration) || 4) / speed;
       if (scene.voiceUrl) {
         try {
           const buffer = await fetchAudioBuffer(offline, scene.voiceUrl);
