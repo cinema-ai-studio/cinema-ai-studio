@@ -7,6 +7,7 @@ import { hashPassword, verifyPassword, encryptJson, decryptJson, maskSecret, new
 import { PROVIDER_CATALOG, catalogEntry, publicCatalog } from '../../../server/providers.js';
 import { TEMPLATES } from '../../../server/templates.js';
 import { FORMATS, VOICES, ASPECTS, planFormat, translateToEnglish } from '../../../server/formats.js';
+import { MODES as DIRECTOR_MODES, rulePlan, screenplayPass, mergePlans } from '../../../server/director.js';
 import { STYLES, CAMERA_MOVES, GRADES, QUALITY, TRANSITIONS, SPEEDS, planScenes, composePrompt, composeNegative } from '../../../server/planner.js';
 import { cuesFromScenes, toSrt, toVtt } from '../../../server/subtitles.js';
 import { STATIC, TYPES } from './static-assets.js';
@@ -659,6 +660,26 @@ app.post('/api/formats/plan', async (c) => {
   const plan = planFormat(body.topic, body.format, { aspect: body.aspect, voice: body.voice, topicEnglish: topicEn });
   if (!plan) return err(c, 400, 'BAD_PLAN', 'A topic and a known format are required.');
   return json(c, { plan });
+});
+
+app.get('/api/director/modes', (c) => json(c, { modes: DIRECTOR_MODES }));
+
+app.post('/api/director/plan', async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const idea = String(body.idea || '').trim();
+  if (!idea) return err(c, 400, 'IDEA_REQUIRED', 'Write the idea first.');
+  const mode = String(body.mode || 'professional');
+  const base = rulePlan(idea.slice(0, 300), mode);
+  let plan = base;
+  let note = null;
+  if (body.useModel !== false) {
+    // One call, time-boxed. A refusal (the free endpoint allows one reply every 45 s per network)
+    // or a malformed answer leaves the rule plan in place.
+    const model = await screenplayPass(idea.slice(0, 300), mode);
+    if (model) plan = mergePlans(base, model);
+    else note = 'MODEL_UNAVAILABLE';
+  }
+  return json(c, { plan, note });
 });
 
 // ---------------------------------------------------------------- misc

@@ -47,6 +47,7 @@ export async function renderDashboard(ctx) {
           { id: 'subs', icon: icons.globe, title: { ar: 'الترجمة المتزامنة', en: 'Synced subtitles' }, desc: { ar: 'ملف SRT/VTT حقيقي، أو حرق الترجمة على الفيديو.', en: 'A real SRT/VTT file, or burned into the picture.' }, ok: true },
           { id: 'music', icon: icons.spark, title: { ar: 'مكتبة الموسيقى', en: 'Music library' }, desc: { ar: 'موسيقى CC0 مع مستوي صوت، بتتخلط في التصدير.', en: 'CC0 music with a volume control, mixed in the export.' }, ok: true },
           { id: 'export', icon: icons.film, title: { ar: 'تصدير MP4', en: 'MP4 export' }, desc: { ar: '9:16 أو 16:9 أو 1:1، بانتقالات وتدريج وسرعة.', en: '9:16, 16:9 or 1:1, with transitions, grading and speed.' }, ok: true },
+          { id: 'director', icon: icons.spark, title: { ar: 'المخرج', en: 'Director' }, desc: { ar: 'فكرة → خطة مشاهد بلقطات وإضاءة وحركة، بثلاث مستويات خبرة.', en: 'An idea becomes a shot plan with lighting and movement, at three levels of detail.' }, ok: true },
           { id: 'ad', icon: icons.film, title: { ar: 'استوديو الإعلانات', en: 'Advertising studio' }, desc: { ar: 'صورة المنتج + وصف = إعلان من ٤ مشاهد، كل مشهد بيتحرك من الصورة.', en: 'Product image plus a description becomes a four-shot ad, each shot animated from the image.' }, ok: true },
           { id: 'projects', icon: icons.dashboard, title: { ar: 'المشاريع المحفوظة', en: 'Saved projects' }, desc: { ar: 'كل مشروع بيتحفظ ويتفتح تاني.', en: 'Every project is saved and reopens.' }, ok: true },
         ].map((c) => `
@@ -130,6 +131,7 @@ export async function renderDashboard(ctx) {
       const kind = btn.dataset.launch;
       if (kind === 'topic') return topicDialog();
       if (kind === 't2v' || kind === 'i2v') return createProjectDialog();
+      if (kind === 'director') return directorDialog();
       if (kind === 'ad') return adDialog();
       if (kind === 'projects') { view.querySelector('#project-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
       if (kind === 'voice') return openStudio('voice');
@@ -295,4 +297,67 @@ async function adDialog() {
     imgEl.style.display = 'block';
     wrap.querySelector('#ad-file-btn').textContent = localized({ ar: 'تغيير الصورة', en: 'Change the image' });
   };
+}
+
+
+// Director: a rule-based plan that always works, with one optional language-model pass on top.
+// The dialog says which one produced the plan, and the AI wording appears only for a model plan.
+async function directorDialog() {
+  const isAr = (state.me?.locale || 'ar') === 'ar';
+  const { modes } = await api.get('/api/director/modes');
+  const wrap = document.createElement('div');
+  wrap.innerHTML = `
+    <div class="field"><label class="label">${esc(localized({ ar: 'الفكرة', en: 'Idea' }))}</label>
+      <textarea class="textarea" id="dr-idea" placeholder="${esc(localized({ ar: 'مثال: مخبز صغير بيفتح في بلدة على البحر', en: 'e.g. a small bakery opening in a coastal town' }))}"></textarea></div>
+    <div class="field"><label class="label">${esc(localized({ ar: 'المستوى', en: 'Level' }))}</label>
+      <select class="select" id="dr-mode">
+        ${modes.map((m) => `<option value="${esc(m.id)}" ${m.id === 'professional' ? 'selected' : ''}>${esc(isAr ? m.name.ar : m.name.en)} — ${m.sceneCount} ${esc(localized({ ar: 'مشهد', en: 'shots' }))}</option>`).join('')}
+      </select>
+      <div class="hint" id="dr-blurb">${esc(isAr ? modes[1].blurb.ar : modes[1].blurb.en)}</div></div>
+    <div class="field" style="display:flex;align-items:center;gap:8px">
+      <input type="checkbox" id="dr-model" checked />
+      <label for="dr-model" class="label" style="margin:0">${esc(localized({ ar: 'جرّب موديل كتابة مجاني (لو متاح)', en: 'Try a free writing model when it is available' }))}</label>
+    </div>
+    <div class="hint">${esc(localized({ ar: 'الخطة الأساسية بتتكتب بالسيستم وبتشتغل دايمًا. لو الموديل رد، بيحل محل نصوص المشاهد وبس، والخطة الأصلية بتفضل تحت.', en: 'The base plan is written by the system and always works. If the model answers, it replaces the scene text only, and the original plan stays underneath.' }))}</div>`;
+  modal({
+    title: localized({ ar: 'المخرج', en: 'Director' }),
+    body: wrap,
+    actions: [
+      { label: t('common.cancel'), kind: 'ghost' },
+      {
+        label: localized({ ar: 'اعمل الخطة', en: 'Build the plan' }),
+        kind: 'primary',
+        onClick: async () => {
+          const idea = wrap.querySelector('#dr-idea').value.trim();
+          if (!idea) { toast(localized({ ar: 'اكتب الفكرة الأول.', en: 'Write the idea first.' }), 'error'); return false; }
+          const mode = wrap.querySelector('#dr-mode').value;
+          const useModel = wrap.querySelector('#dr-model').checked;
+          try {
+            const { plan, note } = await api.post('/api/director/plan', { idea, mode, useModel });
+            const scenes = plan.scenes.map((sc) => ({
+              text: sc.beat || '', narration: sc.beat || '', prompt: sc.prompt,
+              seconds: sc.seconds || 5,
+            }));
+            const { project } = await api.post('/api/projects', {
+              title: plan.title || idea, aspect: '16:9', template: `director-${plan.mode}`, scenes, locale: isAr ? 'ar' : 'en',
+            });
+            toast(plan.source === 'model'
+              ? localized({ ar: 'الخطة اتكتبت بموديل الكتابة', en: 'The plan was written by the writing model' })
+              : localized({ ar: 'الخطة اتكتبت بالسيستم (الموديل مش متاح دلوقتي)', en: 'The plan was written by the system (the model is unavailable right now)' }), 'ok');
+            navigate(`/studio/${project.id}`);
+          } catch (err) {
+            toast(err.message, 'error');
+            return false;
+          }
+          return true;
+        },
+      },
+    ],
+  });
+  const modeSel = wrap.querySelector('#dr-mode');
+  modeSel.onchange = () => {
+    const m = modes.find((x) => x.id === modeSel.value);
+    wrap.querySelector('#dr-blurb').textContent = m ? (isAr ? m.blurb.ar : m.blurb.en) : '';
+  };
+  setTimeout(() => wrap.querySelector('#dr-idea')?.focus(), 80);
 }
