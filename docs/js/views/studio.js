@@ -1,8 +1,8 @@
-import { api } from '../api.js?v=my1uuvna';
-import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my1uuvna';
-import { t, localized } from '../i18n.js?v=my1uuvna';
-import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my1uuvna';
-import { state, navigate, refreshMe } from '../app.js?v=my1uuvna';
+import { api } from '../api.js?v=my1ux7tn';
+import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my1ux7tn';
+import { t, localized } from '../i18n.js?v=my1ux7tn';
+import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my1ux7tn';
+import { state, navigate, refreshMe } from '../app.js?v=my1ux7tn';
 
 const STATUS_ALIAS = { succeeded: 'ready', running: 'running', queued: 'queued', failed: 'failed', canceled: 'failed', draft: 'draft', ready: 'ready' };
 const STATUS_LABEL = (status) => {
@@ -755,10 +755,10 @@ export async function renderStudio(ctx) {
             width: 1280,
             height: 720,
             fps: 30,
-            audio: {
-              musicUrl: musicAsset?.url || null,
-              musicVolume: Number(project?.settings?.musicVolume ?? 0.18),
-            },
+            // Sound is off in the browser export for now: MediaRecorder builds an audio-capable
+            // file here but writes no audio track into it, and shipping a film that silently lost
+            // its voiceover is worse than shipping one that says it has no sound.
+            audio: null,
             onProgress: (p) => {
               if (label && p.percent != null) label.textContent = `${t('studio.clientExporting')} ${p.percent}%`;
             },
