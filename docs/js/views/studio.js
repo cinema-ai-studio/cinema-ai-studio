@@ -1,13 +1,27 @@
-import { api } from '../api.js?v=my1x9hkw';
-import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my1x9hkw';
-import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my1x9hkw';
-import { t, localized } from '../i18n.js?v=my1x9hkw';
-import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my1x9hkw';
-import { state, navigate, refreshMe } from '../app.js?v=my1x9hkw';
+import { api } from '../api.js?v=my1x9qv0';
+import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my1x9qv0';
+import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my1x9qv0';
+import { t, localized } from '../i18n.js?v=my1x9qv0';
+import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my1x9qv0';
+import { state, navigate, refreshMe } from '../app.js?v=my1x9qv0';
 
 // Bundled CC0 music. The free serverless host cannot render music (no ffmpeg), so the app ships
 // a small library of public-domain tracks and mixes the chosen one in the browser export.
 // Sources and licence evidence: public/audio/LICENSES.md
+// Export size follows the project's aspect: a 9:16 project must not come out letterboxed 16:9.
+// The short side is what the resolution option sets, so 1080p means 1080 on the short edge.
+function exportDims(aspect, res) {
+  const short = res === '4k' ? 2160 : res === '1080p' ? 1080 : 720;
+  const long = Math.round((short * 16) / 9);
+  switch (aspect) {
+    case '9:16': return { width: short, height: long };
+    case '1:1': return { width: short, height: short };
+    case '4:5': return { width: short, height: Math.round(short * 1.25) };
+    case '21:9': return { width: long, height: Math.round((short * 9) / 16) };
+    default: return { width: long, height: short };
+  }
+}
+
 const MUSIC_LIBRARY = [
   { file: 'Fantasy_Choir_1.mp3', en: 'Choir - cinematic swell', ar: 'كورال - تصعيد سينمائي' },
   { file: 'ChoirChordsBassMaster.mp3', en: 'Choir and bass - documentary', ar: 'كورال وباس - وثائقي' },
@@ -860,14 +874,16 @@ export async function renderStudio(ctx) {
           let path = 'webcodecs';
           if (webcodecsSupported()) {
             try {
-              result = await exportProjectMp4(scenes, { width: 1280, height: 720, fps: 30, audio: audioOpts, onProgress });
+              const dims = exportDims(project?.aspect, document.getElementById('export-res')?.value || '720p');
+              result = await exportProjectMp4(scenes, { width: dims.width, height: dims.height, fps: 30, audio: audioOpts, onProgress });
             } catch (err) {
               result = null;
             }
           }
           if (!result) {
             path = 'mediarecorder';
-            result = await exportProject(scenes, { width: 1280, height: 720, fps: 30, audio: null, onProgress });
+            const dimsFallback = exportDims(project?.aspect, document.getElementById('export-res')?.value || '720p');
+            result = await exportProject(scenes, { width: dimsFallback.width, height: dimsFallback.height, fps: 30, audio: null, onProgress });
           }
           window.__lastExportPath = path;
           downloadBlob(result.blob, `${(project?.title || 'cinema').replace(/[^\w\u0600-\u06FF-]+/g, '-')}.${result.extension}`);
