@@ -118,12 +118,15 @@ account until verification succeeds. Options for the next run, in order:
 
 ## Open work (as of 24 Dec, 19:33 EET)
 
-1. **Browser export exists; sound does not.** `public/js/client-export.js` paints the timeline into a canvas and records it with MediaRecorder, in the export tab of the studio ("تحميل الفيلم على جهازك"). Verified on the live site: a real WebM/VP9 1280x720 file, about 750 KB for the lantern scene, decodes cleanly, and the button shows a live percentage while it records.
-   What does not work yet: **audio**. Two separate walls.
-   - Music cannot be produced on this host at all: `POST /api/music` renders with ffmpeg, which the edge runtime does not have, and it answers with exactly that.
-   - Mixing an existing track into the recording fails: a MediaRecorder built on an audio-capable type (`video/mp4;codecs=avc1.42E01E,mp4a.40.2`) is refused outright by Chrome, and `video/webm;codecs=vp9,opus` builds and writes data but the file comes out with no audio stream. The voiceover's media URL now carries CORS headers, so the bytes are readable; the loss is in the muxer, not the fetch.
-   The next step is `VideoEncoder` + `AudioEncoder` + an MP4 muxer (mp4-muxer or mp4box.js), which is also what would give real MP4/H.264 output and keyframe control. ffmpeg.wasm is not an option here: it needs SharedArrayBuffer, so COOP/COEP headers GitHub Pages cannot send.
-   Until then the browser export ships picture only and the hint text in the UI says so in both languages.
+1. **Browser export: real MP4 with the sound in it.** `public/js/webcodecs-export.js` is the primary path in the studio's export tab ("تحميل الفيلم على جهازك"): frames are drawn from each clip into a canvas and handed to `VideoEncoder`, the voiceover and music are mixed offline with `OfflineAudioContext` (so no autoplay gesture is needed) and handed to `AudioEncoder`, and `mp4-muxer` (vendored at `public/js/vendor/mp4-muxer.js`, installed from npm and copied, not bundled) writes one MP4.
+   Verified on the live site through the real button in a fresh profile: 1,133,149 bytes, H.264 1280x720 video (1.90 s) plus Opus 48 kHz stereo audio (1.92 s), mean volume -20 dB, so the Arabic voiceover really is in the file. ffmpeg decodes it and pulls a clean frame.
+   `public/js/client-export.js` (MediaRecorder) stays as the fallback when WebCodecs is missing; it renders picture only and says so.
+   Notes and limits:
+   - Chrome here refuses `avc1.42E01E` but accepts `avc1.42001f` / `avc1.4D401F` / `avc1.640028`, so `pickVideoCodec` probes the list instead of trusting one string.
+   - Audio is Opus inside MP4. Chrome, Firefox and ffmpeg read it; QuickTime on older macOS does not. If a plain AAC track is ever required, that needs a WASM AAC encoder.
+   - Only one ready scene exists in the test project, so multi-scene muxing is built but not yet exercised end to end.
+   - Music cannot be produced on this host at all: `POST /api/music` renders with ffmpeg, which the edge runtime does not have, and it answers with exactly that. The music branch of the mix is therefore untested.
+   - ffmpeg.wasm is not an option here: it needs SharedArrayBuffer, so COOP/COEP headers GitHub Pages cannot send.
 2. **Locked provider rows still render a greyed Save button.** It is `disabled` and does nothing; hiding it on `provider.disabled` cards is a one-line change in `public/js/views/settings.js`.
 3. **Static asset cache.** GitHub Pages sends `cache-control: max-age=600`, so a deploy can look unapplied in a browser that already loaded the modules. Verify UI changes in a fresh browser profile, or add a build stamp to `index.html` and the module URLs.
 4. **Test account on the live deployment:** `shaimaa@cinema.test` / `cinema12345`, 56 credits, one project `prj_cd90e69a-b4bc-4f30-b192-f0524f6ab346` with one real generated scene.
