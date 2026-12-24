@@ -1,8 +1,8 @@
-import { api } from '../api.js?v=my1ul7k2';
-import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my1ul7k2';
-import { t, localized } from '../i18n.js?v=my1ul7k2';
-import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my1ul7k2';
-import { state, navigate, refreshMe } from '../app.js?v=my1ul7k2';
+import { api } from '../api.js?v=my1unosu';
+import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my1unosu';
+import { t, localized } from '../i18n.js?v=my1unosu';
+import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my1unosu';
+import { state, navigate, refreshMe } from '../app.js?v=my1unosu';
 
 const STATUS_ALIAS = { succeeded: 'ready', running: 'running', queued: 'queued', failed: 'failed', canceled: 'failed', draft: 'draft', ready: 'ready' };
 const STATUS_LABEL = (status) => {
