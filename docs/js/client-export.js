@@ -97,7 +97,8 @@ export async function exportProject(scenes, opts = {}) {
   const stream = canvas.captureStream(fps);
 
   // ---- audio graph: everything audible also flows into the recorded stream
-  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  const wantsAudio = !!(opts.audio && (opts.audio.musicUrl || usable.some((sc) => sc.voiceUrl)));
+  const AudioCtx = wantsAudio ? (window.AudioContext || window.webkitAudioContext) : null;
   const audioCtx = AudioCtx ? new AudioCtx() : null;
   let audioDest = null;
   const audioNodes = [];
