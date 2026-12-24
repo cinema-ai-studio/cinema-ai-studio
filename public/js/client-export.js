@@ -104,7 +104,10 @@ export async function exportProject(scenes, opts = {}) {
 
   if (audioCtx) {
     if (audioCtx.state === 'suspended') {
-      try { await audioCtx.resume(); } catch { /* the click that started us should cover this */ }
+      // Never let a stubborn audio context hold up the picture: give it a moment, then carry on.
+      try {
+        await Promise.race([audioCtx.resume(), waitFor(800)]);
+      } catch { /* the click that started us usually covers this */ }
     }
     audioDest = audioCtx.createMediaStreamDestination();
     audioDest.stream.getAudioTracks().forEach((track) => stream.addTrack(track));
@@ -174,7 +177,7 @@ export async function exportProject(scenes, opts = {}) {
     }
 
     try {
-      await video.play();
+      await Promise.race([video.play(), waitFor(5000)]);
     } catch {
       if (voiceEl) voiceEl.pause();
       onProgress({ phase: 'skipped', index: i, total: usable.length });
