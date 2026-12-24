@@ -241,3 +241,9 @@ account until verification succeeds. Options for the next run, in order:
 - Both plan routes now call `requireUser`; they did not before, and the character lookup crashed them with a 500 when `user` was undefined.
 - Dashboard: 13 working cards including the character studio and the multitrack timeline; locked now holds only dubbing, accents, shorts from a long video, enhancement and true 4K.
 - Queue: the studio's "كمّل المشاهد الناقصة" walks the scenes without a clip, generates one at a time, saves after each, and stops with the failing scene named. It is a client-driven queue: nothing advances with the tab closed. A real background worker would need a cron hitting a tick endpoint (Supabase Cron or an external pinger) — not built.
+
+## Provider outage overnight (24 Dec, 22:44 EET)
+
+- From 21:14 the free Space refused every request: `event: error` with `data: null`, on **both** `/text_to_video` and `/image_to_video`, from the app, from a direct anonymous call, and with the account token. Its API signature was unchanged (13 parameters) and it still reported RUNNING, so this is the provider's ZeroGPU capacity, not our request shape.
+- No film could be generated tonight. Projects waiting: `prj_e9da5a63-0e93-433b-b2cb-5209c9c432ef` (6 planned TikTok scenes, demo2@cinema.test) and `prj_515edcd5-358f-4b48-87e9-d37c38227001` (4-shot ad, same account).
+- Retry scheduled 06:30 EET with a 45-minute window. If it is still refusing then, the provider was down overnight — do not keep retrying on a short timer.
