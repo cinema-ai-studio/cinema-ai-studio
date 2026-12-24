@@ -159,3 +159,20 @@ account until verification succeeds. Options for the next run, in order:
 - `scripts/build-edge.mjs` needed a path rule for `formats.js` — same trap as `planner.js`: any new `../server/*.js` import needs its own `.replace()` line or the deploy fails with "Module not found".
 - **Known gap before the UI ships:** the composed visual prompt currently embeds the Arabic topic verbatim. The free Space renders Arabic text in a prompt as garbled on-screen letters, so the topic has to be translated to English before it reaches the prompt (free Google translate endpoint is the candidate). Until then the plan endpoint is not wired into the UI.
 - Still to build: the studio UI for formats (pick format, topic, aspect, voice; review and edit each scene; export), and the end-to-end proof: one real 9:16 video from a topic, edited and downloaded.
+
+## Generation repaired, music shipped (24 Dec, 20:58 EET)
+
+- **Why every job failed:** the free Space is public, and sending our Hugging Face token tied every call to that account's ZeroGPU quota. Once it ran out, text and image jobs alike came back "no video was returned", while the same Space answered anonymous calls seconds later. The preset now has `publicNoAuth: true` and never sends a token; the token field's help text explains why. Verified through the deployed function: text2video succeeded, then image2video from an uploaded still.
+- **Clips are copied into our storage.** The Space's own file links stop working after its session ("File not allowed"), so `persistVideo` fetches the finished clip and stores it in `media`, and the scene points at `/media/...`. Verified: scene URL is ours, downloads as a 512x896 H.264 clip.
+- **Image-to-video request shape:** Gradio needs a full FileData object (`{path, url, meta:{_type:'gradio.FileData'}}`); a bare `{path}` returns no video.
+- **Upload returns the asset row id**, not the media id: `/api/generate` resolves `imageAssetId` against `assets`.
+- **Styles:** added YouTube, TikTok/Reels and historical storytelling (9 total).
+- **Music:** the host cannot render music, so four CC0 tracks ship in `public/audio/` with `LICENSES.md` (OpenGameArt CC0 collection, no attribution required). The studio's audio tab has a track picker and volume; the browser export mixes the chosen track. Verified on the live site through the download button: 720x1280 vertical, H.264 + Opus, audio mean -31.9 dB at 0.18 volume, in a project with no voiceover.
+- **Export size follows the project aspect** (`exportDims`), so a 9:16 project no longer comes out letterboxed 16:9.
+- **Accounts:** `shaimaa@cinema.test` is down to 4 credits after testing; `demo2@cinema.test` / `cinema12345` has 56 and its provider is connected with no token.
+
+## Next
+
+1. Formats UI: pick format, topic, aspect, voice, review/edit scenes, export. Translate the topic to English before it enters the provider prompt (Arabic in a prompt gives garbled on-screen text).
+2. Per-scene stills, only once image-to-video is proven end to end through the site UI.
+3. The end-to-end vertical demo from a topic, downloaded through the real button.
