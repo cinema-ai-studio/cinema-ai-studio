@@ -739,7 +739,6 @@ export async function renderStudio(ctx) {
         clientExportBtn.title = t('studio.clientExportUnsupported');
       }
       clientExportBtn.onclick = async () => {
-        const project = state.projects.find((p) => p.id === projectId) || currentProject;
         const scenes = (project?.scenes || []).filter((sc) => sc.videoUrl).map((sc) => ({
           id: sc.id, videoUrl: sc.videoUrl, duration: sc.duration, voiceUrl: sc.voiceUrl || null,
         }));
