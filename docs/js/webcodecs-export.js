@@ -9,7 +9,7 @@
 // A scene without a real video URL is skipped; a track that will not load is reported, never
 // replaced with silence pretending to be it.
 
-import { Muxer, ArrayBufferTarget } from './vendor/mp4-muxer.js?v=my1yhqre';
+import { Muxer, ArrayBufferTarget } from './vendor/mp4-muxer.js?v=my1yk8t9';
 
 const VIDEO_CODECS = ['avc1.42E01E', 'avc1.4D401F', 'avc1.640028'];
 const AUDIO_CODECS = ['opus'];
@@ -221,12 +221,15 @@ export async function exportProjectMp4(scenes, opts = {}) {
   const totalSeconds = frameIndex / fps;
 
   // ---- sound --------------------------------------------------------------
-  const audioReport = { voices: 0, music: false, failed: [] };
+  const audioReport = { voices: 0, music: false, tracks: 0, failed: [] };
   const voiceScenes = usable.filter((s) => s.voiceUrl);
+  // Multitrack: an explicit list of audio clips with their own start time and volume. The single
+  // musicUrl stays supported so older projects keep exporting.
+  const extraTracks = Array.isArray(opts.audio && opts.audio.tracks) ? opts.audio.tracks.filter((t) => t && t.url) : [];
   const wantsMusic = !!(opts.audio && opts.audio.musicUrl);
   let audioChunks = [];
 
-  if (voiceScenes.length || wantsMusic) {
+  if (voiceScenes.length || wantsMusic || extraTracks.length) {
     const offline = new OfflineAudioContext(channels, Math.max(1, Math.ceil(totalSeconds * sampleRate)), sampleRate);
     let sceneStart = 0;
     for (const scene of usable) {
@@ -245,6 +248,22 @@ export async function exportProjectMp4(scenes, opts = {}) {
         }
       }
       sceneStart += clipDur;
+    }
+    for (const track of extraTracks) {
+      try {
+        const buffer = await fetchAudioBuffer(offline, track.url);
+        const src = offline.createBufferSource();
+        src.buffer = buffer;
+        src.loop = track.loop !== false;
+        const gain = offline.createGain();
+        gain.gain.value = Number.isFinite(track.volume) ? track.volume : 0.18;
+        src.connect(gain);
+        gain.connect(offline.destination);
+        src.start(Math.max(0, Number(track.start) || 0));
+        audioReport.tracks += 1;
+      } catch {
+        audioReport.failed.push(track.url);
+      }
     }
     if (wantsMusic) {
       try {

@@ -227,7 +227,11 @@ async function adDialog() {
   const wrap = document.createElement('div');
   wrap.innerHTML = `
     <div class="field"><label class="label">${esc(localized({ ar: 'صورة المنتج', en: 'Product image' }))}</label>
-      <input class="input" id="ad-file" type="file" accept="image/png,image/jpeg,image/webp" /></div>
+      <input id="ad-file" type="file" accept="image/png,image/jpeg,image/webp" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none" />
+      <label for="ad-file" class="btn" id="ad-file-btn" style="width:100%;justify-content:center;cursor:pointer">${esc(localized({ ar: 'اختاري صورة المنتج', en: 'Choose the product image' }))}</label>
+      <div class="hint" id="ad-file-name" style="text-align:center">${esc(localized({ ar: 'لسه مفيش صورة', en: 'No image selected yet' }))}</div>
+      <img id="ad-preview" alt="" style="display:none;max-width:100%;max-height:160px;border-radius:12px;margin:8px auto 0" />
+    </div>
     <div class="field"><label class="label">${esc(localized({ ar: 'وصف المنتج', en: 'Product description' }))}</label>
       <textarea class="textarea" id="ad-desc" placeholder="${esc(localized({ ar: 'مثال: ساعة يد جلدية بسوار نحاسي', en: 'e.g. a leather watch with a brass strap' }))}"></textarea></div>
     <div class="field"><label class="label">${esc(localized({ ar: 'الوصف بالإنجليزي (بيحسّن اللقطات)', en: 'Description in English (improves the shots)' }))}</label>
@@ -235,7 +239,7 @@ async function adDialog() {
     <div class="field"><label class="label">${esc(localized({ ar: 'المقاس', en: 'Aspect' }))}</label>
       <select class="select" id="ad-aspect"><option value="9:16">9:16</option><option value="16:9">16:9</option><option value="1:1">1:1</option></select></div>
     <div class="hint">${esc(localized({ ar: 'الإعلان بيتبني على ٤ مشاهد: الفايدة، الدليل، العرض، والدعوة للشراء. كل مشهد بيتحرك من صورة المنتج.', en: 'The ad is built on four shots: benefit, proof, offer, call to action. Each shot animates from the product image.' }))}</div>`;
-  modal({
+  const modalRef = modal({
     title: localized({ ar: 'استوديو الإعلانات', en: 'Advertising studio' }),
     body: wrap,
     actions: [
@@ -275,4 +279,20 @@ async function adDialog() {
       },
     ],
   });
+
+  const fileInput = wrap.querySelector('#ad-file');
+  fileInput.onchange = () => {
+    const f = fileInput.files?.[0];
+    const nameEl = wrap.querySelector('#ad-file-name');
+    const imgEl = wrap.querySelector('#ad-preview');
+    if (!f) {
+      nameEl.textContent = localized({ ar: 'لسه مفيش صورة', en: 'No image selected yet' });
+      imgEl.style.display = 'none';
+      return;
+    }
+    nameEl.textContent = f.name;
+    imgEl.src = URL.createObjectURL(f);
+    imgEl.style.display = 'block';
+    wrap.querySelector('#ad-file-btn').textContent = localized({ ar: 'تغيير الصورة', en: 'Change the image' });
+  };
 }
