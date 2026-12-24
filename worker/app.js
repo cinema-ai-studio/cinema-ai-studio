@@ -400,7 +400,7 @@ async function pickProvider(c, userId, mode) {
 app.get('/api/capabilities', async (c) => {
   const user = await requireUser(c);
   if (!user) return;
-  const row = await get(c.env, "SELECT provider FROM provider_configs WHERE user_id = ? AND status = 'connected' ORDER BY updated_at DESC LIMIT 1", [user.id]);
+  const row = await get(c.env, "SELECT provider FROM provider_configs WHERE user_id = ? AND status = 'connected' ORDER BY created_at DESC LIMIT 1", [user.id]);
   const provider = row?.provider || null;
   const space = provider === 'huggingface_space';
   return json(c, {
@@ -671,6 +671,18 @@ async function attachVideo(env, job, url) {
   await run(env, 'UPDATE projects SET scenes = ?, updated_at = ? WHERE id = ?', [JSON.stringify(scenes), nowIso(), project.id]);
 }
 
+// A scene must not sit on "queued" after its job died: the timeline would spin forever.
+async function markSceneFailed(env, job) {
+  const project = await get(env, 'SELECT * FROM projects WHERE id = ?', [job.project_id]);
+  if (!project) return;
+  const scenes = JSON.parse(project.scenes || '[]');
+  const idx = scenes.findIndex((s) => s.id === job.scene_id);
+  if (idx === -1) return;
+  if (scenes[idx].status !== 'queued' && scenes[idx].status !== 'running') return;
+  scenes[idx] = { ...scenes[idx], status: 'failed' };
+  await run(env, 'UPDATE projects SET scenes = ?, updated_at = ? WHERE id = ?', [JSON.stringify(scenes), nowIso(), project.id]);
+}
+
 async function refund(env, job, reason) {
   if (!job.credits_cost) return;
   await run(env, 'UPDATE users SET credits = credits + ? WHERE id = ?', [job.credits_cost, job.user_id]);
@@ -686,6 +698,7 @@ async function tick(env) {
       const row = await get(env, 'SELECT * FROM provider_configs WHERE user_id = ? AND provider = ?', [job.user_id, job.provider]);
       if (!row) {
         await refund(env, job, 'refund: provider removed');
+        await markSceneFailed(env, job);
         await finish(env, job, { status: 'failed', error_code: 'PROVIDER_NOT_CONNECTED', error: 'The provider was disconnected before the job finished.' });
         continue;
       }
@@ -699,6 +712,7 @@ async function tick(env) {
         });
       } catch (e) {
         await refund(env, job, 'refund: submit failed');
+        await markSceneFailed(env, job);
         await finish(env, job, { status: 'failed', error_code: e.code || 'PROVIDER_SUBMIT_FAILED', error: e.message || 'The provider rejected the request.' });
       }
     }
@@ -721,6 +735,7 @@ async function tick(env) {
       }
       if (polled.status === 'failed') {
         await refund(env, job, 'refund: generation failed');
+        await markSceneFailed(env, job);
         await finish(env, job, { status: 'failed', error_code: polled.errorCode || 'PROVIDER_ERROR', error: polled.error || 'The provider failed the generation.' });
         continue;
       }
