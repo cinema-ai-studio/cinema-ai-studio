@@ -207,3 +207,11 @@ account until verification succeeds. Options for the next run, in order:
 1. Project versions and pre-export QC (duration, audio level, subtitle timing).
 2. Multi-track mixing that survives a real export.
 3. Shorts from a long video, enhancement — locked on the dashboard with reasons.
+
+## Free text model: what is actually reachable (24 Dec, 21:45 EET)
+
+- **Pollinations** (`POST https://text.pollinations.ai/openai`, no key) answers from the Supabase egress: 200 with a real completion, and a director-shaped prompt returned valid JSON (3 scenes, beat/shot/lighting/English prompt) in 5.4 s.
+- **Hard limit:** a second request inside the window returns `402 FREE_LIMIT` — "1 reply every 45 seconds per network". That is per egress network, shared with anything else running there, so it cannot carry per-scene calls and cannot be promised to a user who presses a button at an arbitrary moment.
+- The Hugging Face router needs a stored token; the current accounts have none, so that path is closed.
+- Consequence: any LLM feature must be one call per plan, with a deterministic fallback and a label saying which produced the output. Never send user account data, email, phone or memory content in a prompt to these endpoints.
+- The temporary `/api/_diag/llm` route used for this test has been removed and the function redeployed.
