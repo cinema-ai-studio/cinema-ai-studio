@@ -1,7 +1,7 @@
-import { api } from '../api.js?v=my1xvwwu';
-import { t, localized } from '../i18n.js?v=my1xvwwu';
-import { esc, icons, fmtDate, toast, modal } from '../ui.js?v=my1xvwwu';
-import { createProjectDialog, state, navigate } from '../app.js?v=my1xvwwu';
+import { api } from '../api.js?v=my1y6y80';
+import { t, localized } from '../i18n.js?v=my1y6y80';
+import { esc, icons, fmtDate, toast, modal } from '../ui.js?v=my1y6y80';
+import { createProjectDialog, state, navigate } from '../app.js?v=my1y6y80';
 
 export async function renderDashboard(ctx) {
   const { view } = ctx;
@@ -32,6 +32,62 @@ export async function renderDashboard(ctx) {
       <div class="card stat"><span>${esc(t('dash.stats.providers'))}</span><b>${connected}</b></div>
     </section>
 
+
+    <section class="fade-in" style="margin-bottom:22px">
+      <div class="section-head" style="margin-bottom:12px">
+        <h3>${esc(localized({ ar: 'ابدأ من هنا', en: 'Start here' }))}</h3><div class="spacer"></div>
+        <span class="tag">${esc(localized({ ar: 'اللي شغّال دلوقتي', en: 'what works today' }))}</span>
+      </div>
+      <div class="grid cards">
+        ${[
+          { id: 'topic', icon: icons.spark, title: { ar: 'فيلم من موضوع', en: 'Film from a topic' }, desc: { ar: 'اكتب موضوع، اختار شكل من ٨، والتطبيق يخطّط المشاهد بالتعليق والوصف.', en: 'Type a topic, pick one of eight formats, and the app plans the scenes with narration and shot descriptions.' }, ok: true },
+          { id: 't2v', icon: icons.film, title: { ar: 'نص إلى فيديو', en: 'Text to video' }, desc: { ar: 'مشهد واحد من وصف، بمزوّد حقيقي متصل.', en: 'One shot from a description, on the real connected provider.' }, ok: true },
+          { id: 'i2v', icon: icons.templates, title: { ar: 'صورة إلى فيديو', en: 'Image to video' }, desc: { ar: 'ارفع صورة والمشهد بيتحرك منها.', en: 'Upload a still and the shot moves from it.' }, ok: true },
+          { id: 'voice', icon: icons.play, title: { ar: 'استوديو الصوت العربي', en: 'Arabic voice studio' }, desc: { ar: 'تعليق صوتي فصحى أو إنجليزي لكل مشهد.', en: 'MSA or English voiceover per scene.' }, ok: true },
+          { id: 'subs', icon: icons.globe, title: { ar: 'الترجمة المتزامنة', en: 'Synced subtitles' }, desc: { ar: 'ملف SRT/VTT حقيقي، أو حرق الترجمة على الفيديو.', en: 'A real SRT/VTT file, or burned into the picture.' }, ok: true },
+          { id: 'music', icon: icons.spark, title: { ar: 'مكتبة الموسيقى', en: 'Music library' }, desc: { ar: 'موسيقى CC0 مع مستوي صوت، بتتخلط في التصدير.', en: 'CC0 music with a volume control, mixed in the export.' }, ok: true },
+          { id: 'export', icon: icons.film, title: { ar: 'تصدير MP4', en: 'MP4 export' }, desc: { ar: '9:16 أو 16:9 أو 1:1، بانتقالات وتدريج وسرعة.', en: '9:16, 16:9 or 1:1, with transitions, grading and speed.' }, ok: true },
+          { id: 'projects', icon: icons.dashboard, title: { ar: 'المشاريع المحفوظة', en: 'Saved projects' }, desc: { ar: 'كل مشروع بيتحفظ ويتفتح تاني.', en: 'Every project is saved and reopens.' }, ok: true },
+        ].map((c) => `
+          <article class="card" style="display:flex;flex-direction:column;gap:8px">
+            <div style="display:flex;align-items:center;gap:8px">
+              <span style="opacity:.9">${c.icon}</span>
+              <b style="font-size:14.5px">${esc(localized(c.title))}</b>
+              <span class="spacer" style="flex:1"></span>
+              <span class="tag ok">${esc(localized({ ar: 'شغّال', en: 'live' }))}</span>
+            </div>
+            <div class="card-sub" style="margin:0">${esc(localized(c.desc))}</div>
+            <button class="btn sm" data-launch="${esc(c.id)}" style="align-self:flex-start">${esc(localized({ ar: 'افتح', en: 'Open' }))}</button>
+          </article>`).join('')}
+      </div>
+    </section>
+
+    <section class="fade-in" style="margin-bottom:22px">
+      <div class="section-head" style="margin-bottom:12px">
+        <h3>${esc(localized({ ar: 'لسه مش شغّال', en: 'Not available yet' }))}</h3><div class="spacer"></div>
+        <span class="tag">${esc(localized({ ar: 'بالسبب، من غير أزرار وهمية', en: 'with the reason, no fake buttons' }))}</span>
+      </div>
+      <div class="grid cards">
+        ${[
+          { title: { ar: 'الدبلجة', en: 'Dubbing' }, why: { ar: 'محتاجة خدمة استنساخ صوت مدفوعة. الصوت المجاني فصحى واحدة، فمفيش دبلجة بنفس الصوت.', en: 'Needs a paid voice-cloning service. The free voice is one MSA voice, so dubbing in the same voice is not possible.' } },
+          { title: { ar: 'اللهجة المصرية والخليجية', en: 'Egyptian and Gulf accents' }, why: { ar: 'خدمة الصوت المجانية بترجّع فصحى واحدة لكل الطلبات.', en: 'The free voice service returns one MSA voice for every request.' } },
+          { title: { ar: 'مقاطع من فيديو طويل', en: 'Shorts from a long video' }, why: { ar: 'محتاجة رفع فيديو طويل وتحليله — لسه مش مبني.', en: 'Needs long-video upload and analysis — not built yet.' } },
+          { title: { ar: 'تحسين الجودة', en: 'Enhancement (upscale, denoise)' }, why: { ar: 'محتاج موديل تحسين على سيرفر. التصدير بيكبّر الصورة بس من غير تفاصيل جديدة.', en: 'Needs an upscaling model on a server. Export scales up the picture without adding detail.' } },
+          { title: { ar: 'استوديو الإعلانات', en: 'Advertising studio' }, why: { ar: 'منتج + وصف = إعلان — في الخطة الجاية.', en: 'Product plus description to an ad — next in the plan.' } },
+          { title: { ar: 'التايم لاين متعدد المسارات', en: 'Multitrack timeline' }, why: { ar: 'التايم لاين الحالي مسار واحد للمشاهد مع صوت لكل مشهد.', en: 'The current timeline is a single scene track with one audio track per scene.' } },
+          { title: { ar: '4K حقيقي', en: 'True 4K' }, why: { ar: 'المزوّد المجاني بيولّد ١٠٨٨ بكسل كحد أقصى؛ خيار 4K بيكبّر الصورة.', en: 'The free provider generates at most 1088 px; the 4K option upscales.' } },
+        ].map((c) => `
+          <article class="card" style="display:flex;flex-direction:column;gap:8px;opacity:.85">
+            <div style="display:flex;align-items:center;gap:8px">
+              <b style="font-size:14.5px">${esc(localized(c.title))}</b>
+              <span class="spacer" style="flex:1"></span>
+              <span class="tag">${esc(localized({ ar: 'مقفول', en: 'locked' }))}</span>
+            </div>
+            <div class="card-sub" style="margin:0">${esc(localized(c.why))}</div>
+            <button class="btn sm" disabled style="align-self:flex-start">${esc(localized({ ar: 'غير متاح', en: 'Unavailable' }))}</button>
+          </article>`).join('')}
+      </div>
+    </section>
     <section>
       <div class="section-head" style="margin-bottom:12px">
         <h3>${esc(t('dash.recent'))}</h3><div class="spacer"></div>
@@ -64,6 +120,23 @@ export async function renderDashboard(ctx) {
   const emptyNew = view.querySelector('#empty-new');
   if (emptyNew) emptyNew.onclick = openNew;
   view.querySelector('#hero-topic').onclick = () => topicDialog();
+  const openStudio = (tab) => {
+    const target = projects[0];
+    if (!target) { createProjectDialog(); return; }
+    navigate(`/studio/${target.id}${tab ? `?tab=${tab}` : ''}`);
+  };
+  view.querySelectorAll('[data-launch]').forEach((btn) => {
+    btn.onclick = () => {
+      const kind = btn.dataset.launch;
+      if (kind === 'topic') return topicDialog();
+      if (kind === 't2v' || kind === 'i2v') return createProjectDialog();
+      if (kind === 'projects') { view.querySelector('#project-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+      if (kind === 'voice') return openStudio('audio');
+      if (kind === 'subs') return openStudio('subtitles');
+      if (kind === 'music' || kind === 'export') return openStudio('export');
+      return openStudio();
+    };
+  });
   view.querySelector('#hero-templates').onclick = () => navigate('/templates');
   const banner = view.querySelector('#banner-settings');
   if (banner) banner.onclick = () => navigate('/settings');
