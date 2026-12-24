@@ -1,0 +1,673 @@
+// CINEMA AI STUDIO — Cloudflare Workers build (Hono + D1).
+// Same API surface as the Node server; generation runs through the same provider adapters.
+import { Hono } from 'npm:hono@4';
+import { getCookie, setCookie, deleteCookie } from 'npm:hono@4/cookie';
+import { all, get, run, ensureSchema } from './db.js';
+import { hashPassword, verifyPassword, encryptJson, decryptJson, maskSecret, newId, randomToken } from './crypto.js';
+import { PROVIDER_CATALOG, catalogEntry, publicCatalog } from '../../../server/providers.js';
+import { TEMPLATES } from '../../../server/templates.js';
+import { cuesFromScenes, toSrt, toVtt } from '../../../server/subtitles.js';
+import { STATIC, TYPES } from './static-assets.js';
+
+const app = new Hono();
+
+// Cross-origin support when the SPA is served from another host (GitHub Pages).
+app.use('*', async (c, next) => {
+  const origin = c.env.CORS_ORIGIN;
+  if (origin) {
+    c.header('Access-Control-Allow-Origin', origin);
+    c.header('Access-Control-Allow-Credentials', 'true');
+    c.header('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
+    c.header('Access-Control-Allow-Headers', 'Content-Type');
+    c.header('Vary', 'Origin');
+    if (c.req.method === 'OPTIONS') return c.body(null, 204);
+  }
+  await next();
+});
+const SESSION_COOKIE = 'cas_sid';
+const SESSION_DAYS = 30;
+const CREDITS_PER_SECOND = 2;
+
+const nowIso = () => new Date().toISOString();
+const json = (c, obj, status = 200) => c.json(obj, status);
+const err = (c, status, code, message, extra = {}) => c.json({ error: { code, message, ...extra } }, status);
+
+function secret(env) {
+  return env.APP_SECRET || 'cinema-ai-studio-dev-secret';
+}
+
+// ---------------------------------------------------------------- auth
+
+async function currentUser(c) {
+  const sid = getCookie(c, SESSION_COOKIE);
+  if (!sid) return null;
+  const session = await get(c.env, 'SELECT * FROM sessions WHERE id = ?', [sid]);
+  if (!session) return null;
+  if (new Date(session.expires_at).getTime() < Date.now()) return null;
+  return get(c.env, 'SELECT id, email, name, locale, plan, credits, created_at FROM users WHERE id = ?', [session.user_id]);
+}
+
+async function requireUser(c) {
+  const user = await currentUser(c);
+  if (!user) {
+    err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
+    return null;
+  }
+  return user;
+}
+
+function validEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(email || ''));
+}
+
+async function startSession(c, userId) {
+  const sid = randomToken(32);
+  await run(c.env, 'INSERT INTO sessions (id, user_id, created_at, expires_at) VALUES (?,?,?,?)', [
+    sid,
+    userId,
+    nowIso(),
+    new Date(Date.now() + SESSION_DAYS * 86400000).toISOString(),
+  ]);
+  setCookie(c, SESSION_COOKIE, sid, {
+    httpOnly: true,
+    sameSite: c.env.CROSS_SITE ? 'None' : 'Lax',
+    secure: true,
+    path: '/',
+    maxAge: SESSION_DAYS * 86400,
+  });
+}
+
+app.post('/api/auth/register', async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const { email, password, name, locale } = body;
+  if (!validEmail(email)) return err(c, 400, 'EMAIL_INVALID', 'Enter a valid email address.');
+  if (String(password || '').length < 8) return err(c, 400, 'PASSWORD_SHORT', 'The password needs at least 8 characters.');
+  const existing = await get(c.env, 'SELECT id FROM users WHERE lower(email) = lower(?)', [email]);
+  if (existing) return err(c, 409, 'EMAIL_TAKEN', 'This email already has an account.');
+  const id = newId('usr_');
+  await run(c.env, 'INSERT INTO users (id, email, password_hash, name, locale, plan, credits, created_at) VALUES (?,?,?,?,?,?,?,?)', [
+    id,
+    String(email).trim(),
+    await hashPassword(String(password)),
+    String(name || '').trim() || String(email).split('@')[0],
+    locale === 'en' ? 'en' : 'ar',
+    'free',
+    60,
+    nowIso(),
+  ]);
+  await run(c.env, 'INSERT INTO credit_ledger (id, user_id, delta, reason, job_id, created_at) VALUES (?,?,?,?,?,?)', [
+    newId('led_'), id, 60, 'signup bonus', null, nowIso(),
+  ]);
+  await startSession(c, id);
+  const user = await get(c.env, 'SELECT id, email, name, locale, plan, credits, created_at FROM users WHERE id = ?', [id]);
+  return json(c, { user });
+});
+
+app.post('/api/auth/login', async (c) => {
+  const { email, password } = await c.req.json().catch(() => ({}));
+  const row = await get(c.env, 'SELECT * FROM users WHERE lower(email) = lower(?)', [String(email || '').trim()]);
+  if (!row || !(await verifyPassword(String(password || ''), row.password_hash))) {
+    return err(c, 401, 'BAD_CREDENTIALS', 'Wrong email or password.');
+  }
+  await startSession(c, row.id);
+  const user = await get(c.env, 'SELECT id, email, name, locale, plan, credits, created_at FROM users WHERE id = ?', [row.id]);
+  return json(c, { user });
+});
+
+app.post('/api/auth/logout', async (c) => {
+  const sid = getCookie(c, SESSION_COOKIE);
+  if (sid) await run(c.env, 'DELETE FROM sessions WHERE id = ?', [sid]);
+  deleteCookie(c, SESSION_COOKIE, { path: '/' });
+  return json(c, { ok: true });
+});
+
+app.get('/api/me', async (c) => {
+  const user = await currentUser(c);
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Not signed in.');
+  const configs = await all(c.env, 'SELECT * FROM provider_configs WHERE user_id = ?', [user.id]);
+  const providers = [];
+  for (const row of configs) {
+    const cfg = (await decryptJson(row.config_enc, secret(c.env))) || {};
+    const masked = {};
+    for (const [k, v] of Object.entries(cfg)) masked[k] = /key|token/i.test(k) ? maskSecret(v) : v;
+    providers.push({ provider: row.provider, status: row.status, lastCheckedAt: row.last_checked_at, lastError: row.last_error, config: masked });
+  }
+  return json(c, { user, providers });
+});
+
+app.put('/api/me', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  const { name, locale } = await c.req.json().catch(() => ({}));
+  await run(c.env, 'UPDATE users SET name = ?, locale = ? WHERE id = ?', [
+    name === undefined ? user.name : String(name).slice(0, 80),
+    locale === 'en' || locale === 'ar' ? locale : user.locale,
+    user.id,
+  ]);
+  return json(c, { ok: true });
+});
+
+// ---------------------------------------------------------------- providers
+
+app.get('/api/providers', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  const rows = await all(c.env, 'SELECT * FROM provider_configs WHERE user_id = ?', [user.id]);
+  const configs = [];
+  for (const row of rows) {
+    const cfg = (await decryptJson(row.config_enc, secret(c.env))) || {};
+    const entry = catalogEntry(row.provider);
+    const masked = {};
+    for (const [k, v] of Object.entries(cfg)) {
+      const field = entry?.fields.find((f) => f.key === k);
+      masked[k] = field?.secret ? maskSecret(v) : v;
+    }
+    configs.push({ provider: row.provider, status: row.status, lastCheckedAt: row.last_checked_at, lastError: row.last_error, config: masked });
+  }
+  return json(c, { catalog: publicCatalog(), configs, connected: rows.map((r) => r.provider) });
+});
+
+app.put('/api/providers/:id', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  const entry = catalogEntry(c.req.param('id'));
+  if (!entry) return err(c, 404, 'UNKNOWN_PROVIDER', 'Unknown provider.');
+  const incoming = (await c.req.json().catch(() => ({}))).config || {};
+  const existingRow = await get(c.env, 'SELECT * FROM provider_configs WHERE user_id = ? AND provider = ?', [user.id, entry.id]);
+  const existing = existingRow ? (await decryptJson(existingRow.config_enc, secret(c.env))) || {} : {};
+  const merged = { ...existing };
+  for (const field of entry.fields) {
+    const value = incoming[field.key];
+    if (value === undefined) continue;
+    if (field.secret && /^.{2}••••/.test(String(value))) continue;
+    merged[field.key] = value;
+  }
+  for (const field of entry.fields) {
+    if (field.required && !merged[field.key] && !field.default) return err(c, 400, 'FIELD_REQUIRED', `Missing field: ${field.key}`);
+    if (merged[field.key] === undefined && field.default) merged[field.key] = field.default;
+  }
+  const enc = await encryptJson(merged, secret(c.env));
+  if (existingRow) {
+    await run(c.env, 'UPDATE provider_configs SET config_enc = ?, status = ?, last_error = NULL WHERE id = ?', [enc, 'unverified', existingRow.id]);
+  } else {
+    await run(c.env, 'INSERT INTO provider_configs (id, user_id, provider, config_enc, status, created_at) VALUES (?,?,?,?,?,?)', [
+      newId('prv_'), user.id, entry.id, enc, 'unverified', nowIso(),
+    ]);
+  }
+  return json(c, { ok: true });
+});
+
+app.delete('/api/providers/:id', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  await run(c.env, 'DELETE FROM provider_configs WHERE user_id = ? AND provider = ?', [user.id, c.req.param('id')]);
+  return json(c, { ok: true });
+});
+
+app.post('/api/providers/:id/test', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  const entry = catalogEntry(c.req.param('id'));
+  if (!entry) return err(c, 404, 'UNKNOWN_PROVIDER', 'Unknown provider.');
+  const row = await get(c.env, 'SELECT * FROM provider_configs WHERE user_id = ? AND provider = ?', [user.id, entry.id]);
+  if (!row) return err(c, 404, 'NOT_CONFIGURED', 'Save the provider settings first.');
+  const config = (await decryptJson(row.config_enc, secret(c.env))) || {};
+  let result;
+  try {
+    result = await entry.adapter.test(config);
+  } catch (e) {
+    result = { ok: false, message: e.message || 'Connection test failed.' };
+  }
+  await run(c.env, 'UPDATE provider_configs SET status = ?, last_checked_at = ?, last_error = ? WHERE id = ?', [
+    result.ok ? 'connected' : 'error', nowIso(), result.ok ? null : result.message, row.id,
+  ]);
+  return json(c, result);
+});
+
+// ---------------------------------------------------------------- projects
+
+function projectJson(row) {
+  return {
+    id: row.id,
+    title: row.title,
+    aspect: row.aspect,
+    template: row.template,
+    locale: row.locale,
+    scenes: JSON.parse(row.scenes || '[]'),
+    settings: JSON.parse(row.settings || '{}'),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+app.get('/api/projects', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  const rows = await all(c.env, 'SELECT * FROM projects WHERE user_id = ? ORDER BY updated_at DESC', [user.id]);
+  return json(c, {
+    projects: rows.map((r) => {
+      const p = projectJson(r);
+      const ready = p.scenes.filter((s) => s.videoUrl).length;
+      return {
+        id: p.id, title: p.title, aspect: p.aspect, template: p.template, locale: p.locale,
+        sceneCount: p.scenes.length, readyCount: ready,
+        thumbnail: p.scenes.find((s) => s.videoUrl)?.videoUrl || null, updatedAt: p.updatedAt,
+      };
+    }),
+  });
+});
+
+app.post('/api/projects', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  const { title, aspect, template, locale } = await c.req.json().catch(() => ({}));
+  const tpl = TEMPLATES.find((t) => t.id === template);
+  const scenes = tpl
+    ? tpl.scenes.map((s, i) => ({
+        id: newId('scn_'), order: i, text: s.text || '', subtitle: s.text || '', duration: s.duration || 4,
+        speaker: s.speaker || '', prompt: s.prompt || s.text || '', status: 'draft',
+      }))
+    : [{ id: newId('scn_'), order: 0, text: '', subtitle: '', duration: 4, speaker: '', prompt: '', status: 'draft' }];
+  const id = newId('prj_');
+  const ts = nowIso();
+  await run(c.env, 'INSERT INTO projects (id, user_id, title, aspect, template, locale, scenes, settings, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)', [
+    id, user.id, String(title || tpl?.name?.en || 'Untitled project').slice(0, 120),
+    aspect || tpl?.aspect || '16:9', template || null, locale === 'en' ? 'en' : user.locale || 'ar',
+    JSON.stringify(scenes), JSON.stringify({ musicVolume: 0.18, transitions: 'cut' }), ts, ts,
+  ]);
+  const row = await get(c.env, 'SELECT * FROM projects WHERE id = ?', [id]);
+  return json(c, { project: projectJson(row) });
+});
+
+app.get('/api/projects/:id', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  await tick(c.env);
+  const row = await get(c.env, 'SELECT * FROM projects WHERE id = ? AND user_id = ?', [c.req.param('id'), user.id]);
+  if (!row) return err(c, 404, 'NOT_FOUND', 'Project not found.');
+  const jobs = await all(c.env, 'SELECT * FROM jobs WHERE project_id = ? ORDER BY created_at DESC LIMIT 30', [row.id]);
+  const assets = await all(c.env, 'SELECT id, kind, url, scene_id, meta, created_at FROM assets WHERE project_id = ? ORDER BY created_at DESC LIMIT 60', [row.id]);
+  return json(c, {
+    project: projectJson(row),
+    jobs: jobs.map((j) => ({
+      id: j.id, type: j.type, status: j.status, progress: j.progress, sceneId: j.scene_id, provider: j.provider,
+      error: j.error, errorCode: j.error_code, createdAt: j.created_at, result: JSON.parse(j.result || '{}'),
+    })),
+    assets,
+  });
+});
+
+app.put('/api/projects/:id', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  const row = await get(c.env, 'SELECT * FROM projects WHERE id = ? AND user_id = ?', [c.req.param('id'), user.id]);
+  if (!row) return err(c, 404, 'NOT_FOUND', 'Project not found.');
+  const { title, aspect, scenes, settings, locale } = await c.req.json().catch(() => ({}));
+  const nextScenes = Array.isArray(scenes)
+    ? scenes.map((s, i) => ({
+        id: s.id || newId('scn_'), order: i, text: String(s.text || '').slice(0, 4000),
+        subtitle: String(s.subtitle ?? s.text ?? '').slice(0, 4000), prompt: String(s.prompt || '').slice(0, 4000),
+        duration: Math.min(30, Math.max(1, Number(s.duration) || 4)), speaker: String(s.speaker || '').slice(0, 40),
+        transition: s.transition || 'cut', status: s.status || 'draft', videoUrl: s.videoUrl || null,
+        videoAssetId: s.videoAssetId || null, voiceUrl: s.voiceUrl || null, voiceAssetId: s.voiceAssetId || null,
+        voiceDurationMs: s.voiceDurationMs || null, imageUrl: s.imageUrl || null, imageAssetId: s.imageAssetId || null,
+      }))
+    : JSON.parse(row.scenes || '[]');
+  await run(c.env, 'UPDATE projects SET title = ?, aspect = ?, scenes = ?, settings = ?, locale = ?, updated_at = ? WHERE id = ?', [
+    title === undefined ? row.title : String(title).slice(0, 120), aspect || row.aspect, JSON.stringify(nextScenes),
+    JSON.stringify(settings || JSON.parse(row.settings || '{}')), locale === 'en' || locale === 'ar' ? locale : row.locale,
+    nowIso(), row.id,
+  ]);
+  const updated = await get(c.env, 'SELECT * FROM projects WHERE id = ?', [row.id]);
+  return json(c, { project: projectJson(updated) });
+});
+
+app.delete('/api/projects/:id', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  await run(c.env, 'DELETE FROM projects WHERE id = ? AND user_id = ?', [c.req.param('id'), user.id]);
+  return json(c, { ok: true });
+});
+
+// ---------------------------------------------------------------- media (images, voice)
+
+function mediaUrl(c, id) {
+  const base = c.env.PUBLIC_BASE_URL || new URL(c.req.url).origin;
+  return `${base.replace(/\/$/, '')}/media/${id}`;
+}
+
+app.get('/media/:id', async (c) => {
+  const row = await get(c.env, 'SELECT * FROM media WHERE id = ?', [c.req.param('id')]);
+  if (!row) return c.text('Not found', 404);
+  const bytes = Uint8Array.from(atob(row.b64), (ch) => ch.charCodeAt(0));
+  return new Response(bytes, { headers: { 'Content-Type': row.mime, 'Cache-Control': 'public, max-age=3600' } });
+});
+
+app.post('/api/upload', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  const mime = c.req.header('content-type') || '';
+  if (!/^image\/(png|jpe?g|webp|gif)/.test(mime)) return err(c, 400, 'BAD_TYPE', 'Only PNG, JPG, WEBP or GIF images can be uploaded.');
+  const buf = new Uint8Array(await c.req.arrayBuffer());
+  if (buf.length > 900000) return err(c, 400, 'TOO_LARGE', 'Keep the image under 900 KB on this host.');
+  const id = newId('med_');
+  let binary = '';
+  for (let i = 0; i < buf.length; i += 1) binary += String.fromCharCode(buf[i]);
+  await run(c.env, 'INSERT INTO media (id, user_id, kind, mime, b64, created_at) VALUES (?,?,?,?,?,?)', [
+    id, user.id, 'image', mime, btoa(binary), nowIso(),
+  ]);
+  const url = mediaUrl(c, id);
+  await run(c.env, 'INSERT INTO assets (id, user_id, project_id, scene_id, kind, path, url, meta, created_at) VALUES (?,?,?,?,?,?,?,?,?)', [
+    newId('ast_'), user.id, c.req.query('projectId') || null, c.req.query('sceneId') || null, 'image', null, url,
+    JSON.stringify({ mime, bytes: buf.length }), nowIso(),
+  ]);
+  return json(c, { asset: { id, url } });
+});
+
+// ---------------------------------------------------------------- generation
+
+async function pickProvider(c, userId, mode) {
+  const rows = await all(c.env, 'SELECT * FROM provider_configs WHERE user_id = ? ORDER BY created_at ASC', [userId]);
+  const wanted = mode === 'image2video' ? 'image2video' : 'text2video';
+  for (const row of rows) {
+    const entry = catalogEntry(row.provider);
+    if (!entry || !entry.capabilities.includes(wanted)) continue;
+    const config = await decryptJson(row.config_enc, secret(c.env));
+    if (!config) continue;
+    return { row, config, entry };
+  }
+  return null;
+}
+
+app.post('/api/generate', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  const body = await c.req.json().catch(() => ({}));
+  const { projectId, sceneId, mode, prompt, negativePrompt, duration, resolution, imageAssetId } = body;
+  const project = await get(c.env, 'SELECT * FROM projects WHERE id = ? AND user_id = ?', [projectId, user.id]);
+  if (!project) return err(c, 404, 'NOT_FOUND', 'Project not found.');
+  const scenes = JSON.parse(project.scenes || '[]');
+  const scene = scenes.find((s) => s.id === sceneId);
+  if (!scene) return err(c, 404, 'SCENE_NOT_FOUND', 'Scene not found in this project.');
+  const text = String(prompt || scene.prompt || scene.text || '').trim();
+  if (!text) return err(c, 400, 'PROMPT_REQUIRED', 'Write the prompt that describes the shot first.');
+  const kind = mode === 'image2video' ? 'image2video' : 'text2video';
+  const provider = await pickProvider(c, user.id, kind);
+  if (!provider) {
+    return err(c, 409, 'PROVIDER_NOT_CONNECTED',
+      'No video provider is connected, so nothing can be generated yet. Nothing was charged and no video was created.',
+      { missing: ['A video provider (free Hugging Face Space, Replicate, fal.ai, Google Veo or a custom endpoint)', 'A saved API key or token for it'], action: 'open-provider-settings' });
+  }
+  const seconds = Math.min(10, Math.max(1, Number(duration) || scene.duration || 4));
+  const cost = Math.max(2, Math.ceil(seconds * CREDITS_PER_SECOND));
+  if (user.credits < cost) {
+    return err(c, 402, 'INSUFFICIENT_CREDITS', `This shot needs ${cost} credits and you have ${user.credits}.`, { needed: cost, available: user.credits });
+  }
+  let imageUrl = null;
+  if (kind === 'image2video') {
+    const asset = await get(c.env, 'SELECT * FROM assets WHERE id = ? AND user_id = ?', [imageAssetId || scene.imageAssetId, user.id]);
+    if (!asset) return err(c, 400, 'IMAGE_REQUIRED', 'Upload the image you want to animate first.');
+    imageUrl = asset.url;
+  }
+  const jobId = newId('job_');
+  const ts = nowIso();
+  const request = { prompt: text, negativePrompt: negativePrompt || '', duration: seconds, resolution: resolution || '720p', aspect: project.aspect, mode: kind, imageUrl };
+  await run(c.env, 'INSERT INTO jobs (id, user_id, project_id, scene_id, type, provider, status, progress, request, result, credits_cost, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', [
+    jobId, user.id, projectId, sceneId, 'video', provider.row.provider, 'queued', 2, JSON.stringify(request), '{}', cost, ts, ts,
+  ]);
+  await run(c.env, 'UPDATE users SET credits = credits - ? WHERE id = ?', [cost, user.id]);
+  await run(c.env, 'INSERT INTO credit_ledger (id, user_id, delta, reason, job_id, created_at) VALUES (?,?,?,?,?,?)', [
+    newId('led_'), user.id, -cost, `video:${sceneId}`, jobId, ts,
+  ]);
+  const next = scenes.map((s) => (s.id === sceneId ? { ...s, status: 'queued', prompt: text } : s));
+  await run(c.env, 'UPDATE projects SET scenes = ?, updated_at = ? WHERE id = ?', [JSON.stringify(next), ts, projectId]);
+  return json(c, { job: { id: jobId, status: 'queued', provider: provider.row.provider, creditsCost: cost } });
+});
+
+app.post('/api/voiceover', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  const { projectId, sceneId, text, voice } = await c.req.json().catch(() => ({}));
+  const project = await get(c.env, 'SELECT * FROM projects WHERE id = ? AND user_id = ?', [projectId, user.id]);
+  if (!project) return err(c, 404, 'NOT_FOUND', 'Project not found.');
+  const scenes = JSON.parse(project.scenes || '[]');
+  const scene = scenes.find((s) => s.id === sceneId);
+  const script = String(text || scene?.text || '').trim();
+  if (!script) return err(c, 400, 'TEXT_REQUIRED', 'There is no text to speak for this scene.');
+  if (user.credits < 2) return err(c, 402, 'INSUFFICIENT_CREDITS', 'A voiceover costs 2 credits.');
+  const tl = String(voice || '').startsWith('en') ? 'en' : 'ar';
+  const url = new URL('https://translate.google.com/translate_tts');
+  url.searchParams.set('ie', 'UTF-8');
+  url.searchParams.set('q', script.slice(0, 190));
+  url.searchParams.set('tl', tl);
+  url.searchParams.set('client', 'tw-ob');
+  const res = await fetch(url.toString(), { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124 Safari/537.36', Referer: 'https://translate.google.com/' } });
+  if (!res.ok) return err(c, 502, 'TTS_FAILED', `The free voice service answered HTTP ${res.status}.`);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes.length < 500) return err(c, 502, 'TTS_FAILED', 'The voice service returned an empty clip.');
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+  const mediaId = newId('med_');
+  await run(c.env, 'INSERT INTO media (id, user_id, kind, mime, b64, created_at) VALUES (?,?,?,?,?,?)', [
+    mediaId, user.id, 'voice', 'audio/mpeg', btoa(binary), nowIso(),
+  ]);
+  const audioUrl = mediaUrl(c, mediaId);
+  const next = scenes.map((s) => (s.id === sceneId ? { ...s, voiceUrl: audioUrl, voiceAssetId: mediaId } : s));
+  await run(c.env, 'UPDATE projects SET scenes = ?, updated_at = ? WHERE id = ?', [JSON.stringify(next), nowIso(), project.id]);
+  await run(c.env, 'UPDATE users SET credits = credits - 2 WHERE id = ?', [user.id]);
+  await run(c.env, 'INSERT INTO credit_ledger (id, user_id, delta, reason, job_id, created_at) VALUES (?,?,?,?,?,?)', [
+    newId('led_'), user.id, -2, 'voiceover', null, nowIso(),
+  ]);
+  await run(c.env, 'INSERT INTO assets (id, user_id, project_id, scene_id, kind, path, url, meta, created_at) VALUES (?,?,?,?,?,?,?,?,?)', [
+    newId('ast_'), user.id, project.id, sceneId, 'voice', null, audioUrl, JSON.stringify({ text: script, voice }), nowIso(),
+  ]);
+  return json(c, { job: { id: newId('job_'), status: 'succeeded' }, audioUrl });
+});
+
+app.post('/api/music', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  return err(c, 409, 'MUSIC_REQUIRES_CONTAINER',
+    'Background music is rendered with ffmpeg, which this free serverless host cannot run. It works on the container build of the app; nothing was charged.');
+});
+
+app.post('/api/projects/:id/export', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  return err(c, 409, 'EXPORT_REQUIRES_CONTAINER',
+    'The final MP4 is rendered with ffmpeg, which this free serverless host cannot run. Nothing was charged.');
+});
+
+app.get('/api/jobs/:id', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  await tick(c.env);
+  const job = await get(c.env, 'SELECT * FROM jobs WHERE id = ? AND user_id = ?', [c.req.param('id'), user.id]);
+  if (!job) return err(c, 404, 'NOT_FOUND', 'Job not found.');
+  return json(c, {
+    job: {
+      id: job.id, type: job.type, status: job.status, progress: job.progress, sceneId: job.scene_id, projectId: job.project_id,
+      provider: job.provider, error: job.error, errorCode: job.error_code, creditsCost: job.credits_cost,
+      result: JSON.parse(job.result || '{}'), createdAt: job.created_at, updatedAt: job.updated_at,
+    },
+  });
+});
+
+app.post('/api/jobs/:id/cancel', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  const job = await get(c.env, 'SELECT * FROM jobs WHERE id = ? AND user_id = ?', [c.req.param('id'), user.id]);
+  if (!job) return err(c, 404, 'NOT_FOUND', 'Job not found.');
+  if (job.status === 'succeeded') return err(c, 400, 'ALREADY_DONE', 'This job already finished.');
+  if (job.credits_cost) {
+    await run(c.env, 'UPDATE users SET credits = credits + ? WHERE id = ?', [job.credits_cost, user.id]);
+  }
+  await run(c.env, "UPDATE jobs SET status = 'canceled', updated_at = ? WHERE id = ?", [nowIso(), job.id]);
+  return json(c, { ok: true });
+});
+
+app.get('/api/projects/:id/subtitles', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  const project = await get(c.env, 'SELECT * FROM projects WHERE id = ? AND user_id = ?', [c.req.param('id'), user.id]);
+  if (!project) return err(c, 404, 'NOT_FOUND', 'Project not found.');
+  const cues = cuesFromScenes(JSON.parse(project.scenes || '[]'));
+  const format = String(c.req.query('format') || 'srt').toLowerCase();
+  if (format === 'vtt') {
+    return new Response(toVtt(cues), { headers: { 'Content-Type': 'text/vtt; charset=utf-8' } });
+  }
+  return new Response(toSrt(cues), {
+    headers: { 'Content-Type': 'application/x-subrip; charset=utf-8', 'Content-Disposition': `attachment; filename="${project.id}.srt"` },
+  });
+});
+
+// ---------------------------------------------------------------- misc
+
+app.get('/api/templates', (c) => json(c, { templates: TEMPLATES }));
+app.get('/api/voices', (c) =>
+  json(c, {
+    voices: [
+      { id: 'ar_female', label: 'عربي - صوت نسائي هادي', lang: 'ar' },
+      { id: 'ar_male', label: 'عربي - صوت أعمق', lang: 'ar' },
+      { id: 'ar_fast', label: 'عربي - إيقاع أسرع', lang: 'ar' },
+      { id: 'en_female', label: 'English - calm', lang: 'en' },
+      { id: 'en_male', label: 'English - neutral', lang: 'en' },
+    ],
+  })
+);
+app.get('/api/moods', (c) => json(c, { moods: ['calm', 'cinematic', 'upbeat', 'sad', 'corporate'].map((id) => ({ id, label: id })) }));
+
+app.get('/api/plans', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  return json(c, {
+    current: user.plan,
+    credits: user.credits,
+    paymentConnected: false,
+    plans: [
+      { id: 'free', name: { ar: 'المجانية', en: 'Free' }, credits: 60, price: 0, features: { ar: ['٦٠ كريدت شهرياً', '٧٢٠p', 'كل القوالب', 'ترجمة'], en: ['60 credits / month', '720p', 'All templates', 'Subtitles'] } },
+      { id: 'creator', name: { ar: 'المبدع', en: 'Creator' }, credits: 300, price: 12, features: { ar: ['٣٠٠ كريدت', '١٠٨٠p'], en: ['300 credits', '1080p'] } },
+      { id: 'studio', name: { ar: 'الاستوديو', en: 'Studio' }, credits: 1200, price: 39, features: { ar: ['١٢٠٠ كريدت', '4K عند الدعم'], en: ['1200 credits', '4K when supported'] } },
+    ],
+  });
+});
+
+app.post('/api/plans/:id/upgrade', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  return err(c, 409, 'PAYMENT_NOT_CONNECTED',
+    'No payment method is connected to this account, so the plan was not changed and nothing was charged.',
+    { missing: ['A payment provider key saved in settings'] });
+});
+
+app.get('/api/health', async (c) => {
+  const row = await get(c.env, 'SELECT count(*) AS n FROM users', []).catch(() => null);
+  return json(c, { status: 'ok', db: 'd1', users: row?.n ?? null, runtime: 'workers', time: nowIso() });
+});
+
+app.get('/api/providers/catalog', (c) => json(c, { catalog: publicCatalog() }));
+
+// ---------------------------------------------------------------- job worker (poll driven)
+
+async function finish(env, job, patch) {
+  const fields = Object.keys(patch);
+  const sets = fields.map((f) => `${f} = ?`).join(', ');
+  await run(env, `UPDATE jobs SET ${sets}, updated_at = ? WHERE id = ?`, [...fields.map((f) => patch[f]), nowIso(), job.id]);
+}
+
+async function attachVideo(env, job, url) {
+  const project = await get(env, 'SELECT * FROM projects WHERE id = ?', [job.project_id]);
+  if (!project) return;
+  const scenes = JSON.parse(project.scenes || '[]');
+  const idx = scenes.findIndex((s) => s.id === job.scene_id);
+  if (idx === -1) return;
+  scenes[idx] = { ...scenes[idx], videoUrl: url, videoProvider: job.provider, status: 'ready', generatedAt: nowIso() };
+  await run(env, 'UPDATE projects SET scenes = ?, updated_at = ? WHERE id = ?', [JSON.stringify(scenes), nowIso(), project.id]);
+}
+
+async function refund(env, job, reason) {
+  if (!job.credits_cost) return;
+  await run(env, 'UPDATE users SET credits = credits + ? WHERE id = ?', [job.credits_cost, job.user_id]);
+  await run(env, 'INSERT INTO credit_ledger (id, user_id, delta, reason, job_id, created_at) VALUES (?,?,?,?,?,?)', [
+    newId('led_'), job.user_id, job.credits_cost, reason, job.id, nowIso(),
+  ]);
+}
+
+async function tick(env) {
+  try {
+    const queued = await all(env, "SELECT * FROM jobs WHERE status = 'queued' AND type = 'video' ORDER BY created_at ASC LIMIT 2", []);
+    for (const job of queued) {
+      const row = await get(env, 'SELECT * FROM provider_configs WHERE user_id = ? AND provider = ?', [job.user_id, job.provider]);
+      if (!row) {
+        await refund(env, job, 'refund: provider removed');
+        await finish(env, job, { status: 'failed', error_code: 'PROVIDER_NOT_CONNECTED', error: 'The provider was disconnected before the job finished.' });
+        continue;
+      }
+      const config = (await decryptJson(row.config_enc, secret(env))) || {};
+      const entry = catalogEntry(job.provider);
+      try {
+        const submitted = await entry.adapter.submit(config, JSON.parse(job.request || '{}'));
+        await finish(env, job, {
+          status: 'running', progress: 8, provider_job_id: submitted.providerJobId,
+          result: JSON.stringify({ meta: submitted.meta || {} }),
+        });
+      } catch (e) {
+        await refund(env, job, 'refund: submit failed');
+        await finish(env, job, { status: 'failed', error_code: e.code || 'PROVIDER_SUBMIT_FAILED', error: e.message || 'The provider rejected the request.' });
+      }
+    }
+    const active = await all(env, "SELECT * FROM jobs WHERE status = 'running' AND type = 'video' ORDER BY updated_at ASC LIMIT 3", []);
+    for (const job of active) {
+      const row = await get(env, 'SELECT * FROM provider_configs WHERE user_id = ? AND provider = ?', [job.user_id, job.provider]);
+      if (!row) continue;
+      const config = (await decryptJson(row.config_enc, secret(env))) || {};
+      const entry = catalogEntry(job.provider);
+      const meta = JSON.parse(job.result || '{}').meta || {};
+      let polled;
+      try {
+        polled = await entry.adapter.poll(config, { providerJobId: job.provider_job_id, meta, progress: job.progress, request: JSON.parse(job.request || '{}') });
+      } catch (e) {
+        polled = { status: 'running', progress: job.progress };
+      }
+      if (polled.status === 'running') {
+        await finish(env, job, { progress: Math.max(job.progress || 8, polled.progress || 10) });
+        continue;
+      }
+      if (polled.status === 'failed') {
+        await refund(env, job, 'refund: generation failed');
+        await finish(env, job, { status: 'failed', error_code: polled.errorCode || 'PROVIDER_ERROR', error: polled.error || 'The provider failed the generation.' });
+        continue;
+      }
+      await attachVideo(env, job, polled.videoUrl);
+      await run(env, 'INSERT INTO assets (id, user_id, project_id, scene_id, kind, path, url, meta, created_at) VALUES (?,?,?,?,?,?,?,?,?)', [
+        newId('ast_'), job.user_id, job.project_id, job.scene_id, 'video', null, polled.videoUrl,
+        JSON.stringify({ provider: job.provider, remote: true }), nowIso(),
+      ]);
+      await finish(env, job, { status: 'succeeded', progress: 100, result: JSON.stringify({ videoUrl: polled.videoUrl, remote: true }) });
+    }
+  } catch (e) {
+    console.error('[tick]', e.message);
+  }
+}
+
+// ---------------------------------------------------------------- static + SPA
+
+app.all('*', async (c) => {
+  if (c.env.ASSETS) return c.env.ASSETS.fetch(c.req.raw);
+  const path = new URL(c.req.url).pathname;
+  const asset = STATIC[path];
+  if (asset) {
+    const ext = path.slice(path.lastIndexOf('.'));
+    return new Response(asset, {
+      headers: { 'Content-Type': TYPES[ext] || 'application/octet-stream', 'Cache-Control': path.endsWith('.html') ? 'no-store' : 'public, max-age=300' },
+    });
+  }
+  return new Response(STATIC['/index.html'], { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+});
+
+export default {
+  async fetch(request, env, ctx) {
+    await ensureSchema(env);
+    return app.fetch(request, env, ctx);
+  },
+};

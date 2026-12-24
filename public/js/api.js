@@ -18,7 +18,8 @@ async function request(path, { method = 'GET', body, raw, contentType } = {}) {
     headers['Content-Type'] = 'application/json';
     payload = JSON.stringify(body);
   }
-  const res = await fetch(path, { method, headers, body: payload, credentials: 'same-origin' });
+  const base = (typeof window !== 'undefined' && window.__API_BASE__) || '';
+  const res = await fetch(`${base}${path}`, { method, headers, body: payload, credentials: base ? 'include' : 'same-origin' });
   const text = await res.text();
   let data = null;
   try {

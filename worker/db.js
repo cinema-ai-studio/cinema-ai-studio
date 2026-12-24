@@ -1,5 +1,14 @@
 // D1 data layer with the same shape as server/db.js (all / get / run).
+function toPg(text) {
+  let i = 0;
+  return String(text).replace(/\?/g, () => `$${++i}`);
+}
+
 export async function all(env, sql, params = []) {
+  if (env.PG) {
+    const rows = await env.PG.unsafe(toPg(sql), params.map((p) => (p === undefined ? null : typeof p === 'boolean' ? (p ? 1 : 0) : p)));
+    return rows.map((r) => ({ ...r }));
+  }
   const stmt = env.DB.prepare(sql).bind(...params.map((p) => (p === undefined ? null : typeof p === 'boolean' ? (p ? 1 : 0) : p)));
   const res = await stmt.all();
   return res.results || [];
@@ -11,6 +20,10 @@ export async function get(env, sql, params = []) {
 }
 
 export async function run(env, sql, params = []) {
+  if (env.PG) {
+    const rows = await env.PG.unsafe(toPg(sql), params.map((p) => (p === undefined ? null : typeof p === 'boolean' ? (p ? 1 : 0) : p)));
+    return { changes: Array.isArray(rows) ? rows.count || rows.length || 0 : 0 };
+  }
   const stmt = env.DB.prepare(sql).bind(...params.map((p) => (p === undefined ? null : typeof p === 'boolean' ? (p ? 1 : 0) : p)));
   const res = await stmt.run();
   return { changes: res.meta?.changes ?? 0 };
@@ -35,7 +48,8 @@ export async function ensureSchema(env) {
   schemaReady = (async () => {
     for (const stmt of SCHEMA) {
       try {
-        await env.DB.prepare(stmt).run();
+        if (env.PG) await env.PG.unsafe(stmt);
+        else await env.DB.prepare(stmt).run();
       } catch (err) {
         console.error('[schema]', err.message);
       }

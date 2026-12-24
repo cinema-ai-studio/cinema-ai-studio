@@ -1,0 +1,50 @@
+import { api } from '../api.js';
+import { t, localized } from '../i18n.js';
+import { esc } from '../ui.js';
+import { state } from '../app.js';
+
+export async function renderPlans(ctx) {
+  const { view } = ctx;
+  const data = await api.get('/api/plans');
+  view.innerHTML = `
+    <section>
+      <h2 style="margin:0 0 6px;font-size:22px">${esc(t('plans.title'))}</h2>
+      <p class="card-sub" style="margin:0 0 18px">${esc(t('plans.sub'))}</p>
+      <div class="card" style="display:flex;align-items:center;gap:16px;margin-bottom:18px">
+        <div><span class="label" style="margin:0">${esc(t('plans.balance'))}</span>
+          <div style="font-size:26px;font-weight:800">${data.credits} <small style="font-size:12px;color:var(--muted)">${esc(t('common.credits'))}</small></div></div>
+        <div class="spacer" style="flex:1"></div>
+        <span class="tag violet">${esc(t('plans.current'))}: ${esc(data.current)}</span>
+      </div>
+      <div class="notice blue"><b>${esc(t('error.PAYMENT_NOT_CONNECTED'))}</b><div>${esc(t('plans.noPayment'))}</div></div>
+      <div class="grid cards" style="margin-top:16px">
+        ${data.plans.map((plan) => `
+          <article class="card plan-card ${plan.id === data.current ? 'current' : ''}">
+            <div style="display:flex;align-items:center;gap:8px">
+              <h4 style="margin:0;font-size:16px">${esc(localized(plan.name))}</h4>
+              <div class="spacer" style="flex:1"></div>
+              ${plan.id === data.current ? `<span class="tag green">${esc(t('plans.currentPlan'))}</span>` : ''}
+            </div>
+            <div class="plan-price">${plan.price ? `$${plan.price}` : '0'}<small>${esc(t('plans.month'))}</small></div>
+            <div class="project-meta">${plan.credits} ${esc(t('common.credits'))}</div>
+            <ul class="plan-features">${(plan.features.ar && state.me?.locale === 'en' ? plan.features.en : plan.features.ar).map((f) => `<li>${esc(f)}</li>`).join('')}</ul>
+            <button class="btn ${plan.id === data.current ? 'ghost' : 'primary'}" data-plan="${esc(plan.id)}" ${plan.id === data.current ? 'disabled' : ''}>${esc(t('plans.upgrade'))}</button>
+          </article>`).join('')}
+      </div>
+    </section>`;
+
+  view.querySelectorAll('[data-plan]').forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await api.post(`/api/plans/${btn.dataset.plan}/upgrade`, {});
+      } catch (err) {
+        const { modal } = await import('../ui.js');
+        modal({
+          title: t('error.PAYMENT_NOT_CONNECTED'),
+          body: `<div class="notice blue"><div>${esc(err.message)}</div></div>`,
+          actions: [{ label: t('common.close'), kind: 'primary' }],
+        });
+      }
+    };
+  });
+}

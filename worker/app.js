@@ -7,8 +7,23 @@ import { hashPassword, verifyPassword, encryptJson, decryptJson, maskSecret, new
 import { PROVIDER_CATALOG, catalogEntry, publicCatalog } from '../server/providers.js';
 import { TEMPLATES } from '../server/templates.js';
 import { cuesFromScenes, toSrt, toVtt } from '../server/subtitles.js';
+import { STATIC, TYPES } from './static-assets.js';
 
 const app = new Hono();
+
+// Cross-origin support when the SPA is served from another host (GitHub Pages).
+app.use('*', async (c, next) => {
+  const origin = c.env.CORS_ORIGIN;
+  if (origin) {
+    c.header('Access-Control-Allow-Origin', origin);
+    c.header('Access-Control-Allow-Credentials', 'true');
+    c.header('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
+    c.header('Access-Control-Allow-Headers', 'Content-Type');
+    c.header('Vary', 'Origin');
+    if (c.req.method === 'OPTIONS') return c.body(null, 204);
+  }
+  await next();
+});
 const SESSION_COOKIE = 'cas_sid';
 const SESSION_DAYS = 30;
 const CREDITS_PER_SECOND = 2;
@@ -55,7 +70,7 @@ async function startSession(c, userId) {
   ]);
   setCookie(c, SESSION_COOKIE, sid, {
     httpOnly: true,
-    sameSite: 'Lax',
+    sameSite: c.env.CROSS_SITE ? 'None' : 'Lax',
     secure: true,
     path: '/',
     maxAge: SESSION_DAYS * 86400,
@@ -639,7 +654,15 @@ async function tick(env) {
 
 app.all('*', async (c) => {
   if (c.env.ASSETS) return c.env.ASSETS.fetch(c.req.raw);
-  return c.text('Not found', 404);
+  const path = new URL(c.req.url).pathname;
+  const asset = STATIC[path];
+  if (asset) {
+    const ext = path.slice(path.lastIndexOf('.'));
+    return new Response(asset, {
+      headers: { 'Content-Type': TYPES[ext] || 'application/octet-stream', 'Cache-Control': path.endsWith('.html') ? 'no-store' : 'public, max-age=300' },
+    });
+  }
+  return new Response(STATIC['/index.html'], { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
 });
 
 export default {
