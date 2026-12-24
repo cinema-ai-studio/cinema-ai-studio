@@ -647,6 +647,8 @@ app.get('/api/formats', (c) =>
 );
 
 app.post('/api/formats/plan', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
   const body = await c.req.json().catch(() => ({}));
   // The provider turns Arabic text in a prompt into garbled on-screen letters, so the topic is
   // translated to English for the visual prompt while the narration stays in Arabic.
@@ -658,6 +660,14 @@ app.post('/api/formats/plan', async (c) => {
     if (/[\u0600-\u06FF]/.test(topicEn)) topicEn = '';
   }
   const plan = planFormat(body.topic, body.format, { aspect: body.aspect, voice: body.voice, topicEnglish: topicEn });
+  if (body.characterId) {
+    const ch = await get(c.env, 'SELECT * FROM characters WHERE id = ? AND user_id = ?', [String(body.characterId), user.id]);
+    if (ch) {
+      const block = characterBlock(JSON.parse(ch.profile || '{}'));
+      if (block) plan.scenes = plan.scenes.map((sc) => ({ ...sc, visualPrompt: `${block}. ${sc.visualPrompt}` }));
+      plan.character = { id: ch.id, name: ch.name, refUrl: ch.ref_url || null, block };
+    }
+  }
   if (!plan) return err(c, 400, 'BAD_PLAN', 'A topic and a known format are required.');
   return json(c, { plan });
 });
@@ -665,6 +675,8 @@ app.post('/api/formats/plan', async (c) => {
 app.get('/api/director/modes', (c) => json(c, { modes: DIRECTOR_MODES }));
 
 app.post('/api/director/plan', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
   const body = await c.req.json().catch(() => ({}));
   const idea = String(body.idea || '').trim();
   if (!idea) return err(c, 400, 'IDEA_REQUIRED', 'Write the idea first.');
@@ -678,6 +690,14 @@ app.post('/api/director/plan', async (c) => {
     const model = await screenplayPass(idea.slice(0, 300), mode);
     if (model) plan = mergePlans(base, model);
     else note = 'MODEL_UNAVAILABLE';
+  }
+  if (body.characterId) {
+    const ch = await get(c.env, 'SELECT * FROM characters WHERE id = ? AND user_id = ?', [String(body.characterId), user.id]);
+    if (ch) {
+      const block = characterBlock(JSON.parse(ch.profile || '{}'));
+      if (block) plan = { ...plan, scenes: plan.scenes.map((sc) => ({ ...sc, prompt: `${block}. ${sc.prompt}` })) };
+      plan.character = { id: ch.id, name: ch.name, refUrl: ch.ref_url || null, block };
+    }
   }
   return json(c, { plan, note });
 });
@@ -711,6 +731,71 @@ app.get('/api/longform/options', async (c) => {
     credits: user.credits,
     options,
   });
+});
+
+// ---------------------------------------------------------------- characters
+
+// One fixed description block per character, composed once and injected verbatim into every scene
+// prompt. Paraphrasing it per scene is exactly what makes a character drift between shots.
+function characterBlock(profile) {
+  const parts = [];
+  if (profile.name) parts.push(profile.name);
+  if (profile.age) parts.push(String(profile.age));
+  if (profile.appearance) parts.push(String(profile.appearance));
+  if (profile.clothing) parts.push(`wearing ${profile.clothing}`);
+  if (profile.accessories) parts.push(`with ${profile.accessories}`);
+  if (profile.expression) parts.push(`expression ${profile.expression}`);
+  if (profile.movement) parts.push(`moves ${profile.movement}`);
+  if (profile.personality) parts.push(`personality ${profile.personality}`);
+  const body = parts.filter(Boolean).join(', ');
+  return body ? `the same character in every shot: ${body}` : '';
+}
+
+app.get('/api/characters', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  const rows = await all(c.env, 'SELECT * FROM characters WHERE user_id = ? ORDER BY created_at DESC', [user.id]);
+  return json(c, {
+    characters: rows.map((r) => ({
+      id: r.id, name: r.name, profile: JSON.parse(r.profile || '{}'), refUrl: r.ref_url || null,
+      block: characterBlock(JSON.parse(r.profile || '{}')), createdAt: r.created_at,
+    })),
+  });
+});
+
+app.post('/api/characters', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  const body = await c.req.json().catch(() => ({}));
+  const name = String(body.name || '').trim();
+  if (!name) return err(c, 400, 'NAME_REQUIRED', 'Give the character a name.');
+  const profile = {
+    name: name.slice(0, 60),
+    age: String(body.age || '').slice(0, 40),
+    appearance: String(body.appearance || '').slice(0, 300),
+    clothing: String(body.clothing || '').slice(0, 200),
+    accessories: String(body.accessories || '').slice(0, 160),
+    expression: String(body.expression || '').slice(0, 120),
+    movement: String(body.movement || '').slice(0, 120),
+    personality: String(body.personality || '').slice(0, 160),
+  };
+  let refUrl = null;
+  if (body.refAssetId) {
+    const asset = await get(c.env, 'SELECT * FROM assets WHERE id = ? AND user_id = ?', [String(body.refAssetId), user.id]);
+    if (asset) refUrl = asset.url;
+  }
+  const id = newId('chr_');
+  await run(c.env, 'INSERT INTO characters (id, user_id, name, profile, ref_url, created_at) VALUES (?,?,?,?,?,?)', [
+    id, user.id, profile.name, JSON.stringify(profile), refUrl, nowIso(),
+  ]);
+  return json(c, { character: { id, name: profile.name, profile, refUrl, block: characterBlock(profile) } });
+});
+
+app.delete('/api/characters/:id', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  await run(c.env, 'DELETE FROM characters WHERE id = ? AND user_id = ?', [c.req.param('id'), user.id]);
+  return json(c, { ok: true });
 });
 
 // ---------------------------------------------------------------- misc

@@ -1,7 +1,7 @@
-import { api } from '../api.js?v=my1z9j3d';
-import { t, localized } from '../i18n.js?v=my1z9j3d';
-import { esc, icons, fmtDate, toast, modal } from '../ui.js?v=my1z9j3d';
-import { createProjectDialog, state, navigate } from '../app.js?v=my1z9j3d';
+import { api } from '../api.js?v=my1zcxo7';
+import { t, localized } from '../i18n.js?v=my1zcxo7';
+import { esc, icons, fmtDate, toast, modal } from '../ui.js?v=my1zcxo7';
+import { createProjectDialog, state, navigate } from '../app.js?v=my1zcxo7';
 
 export async function renderDashboard(ctx) {
   const { view } = ctx;
@@ -50,6 +50,7 @@ export async function renderDashboard(ctx) {
           { id: 'longform', icon: icons.film, title: { ar: 'فيلم طويل', en: 'Long-form film' }, desc: { ar: 'الاختيارات والحساب الحقيقي: كام مشهد وكام كريدت ووقت الانتظار، واللي مش ممكن مقفول.', en: 'The real arithmetic: shots, credits and waiting time, with the impossible options locked.' }, ok: true },
           { id: 'director', icon: icons.spark, title: { ar: 'المخرج', en: 'Director' }, desc: { ar: 'فكرة → خطة مشاهد بلقطات وإضاءة وحركة، بثلاث مستويات خبرة.', en: 'An idea becomes a shot plan with lighting and movement, at three levels of detail.' }, ok: true },
           { id: 'ad', icon: icons.film, title: { ar: 'استوديو الإعلانات', en: 'Advertising studio' }, desc: { ar: 'صورة المنتج + وصف = إعلان من ٤ مشاهد، كل مشهد بيتحرك من الصورة.', en: 'Product image plus a description becomes a four-shot ad, each shot animated from the image.' }, ok: true },
+          { id: 'characters', icon: icons.templates, title: { ar: 'استوديو الشخصيات', en: 'Character studio' }, desc: { ar: 'بروفايل ثابت للشخصية بيتحقن في كل مشهد بنفس الكلام، مع صورة مرجعية.', en: 'A saved character profile injected into every shot word for word, with a reference still.' }, ok: true },
           { id: 'timeline', icon: icons.play, title: { ar: 'التايم لاين متعدد المسارات', en: 'Multitrack timeline' }, desc: { ar: 'أكتر من مسار صوت ببداية ومستوى لكل واحد، وكلهم بيتخلطوا في التصدير.', en: 'Several audio tracks, each with its own start and volume, all mixed into the export.' }, ok: true },
           { id: 'projects', icon: icons.dashboard, title: { ar: 'المشاريع المحفوظة', en: 'Saved projects' }, desc: { ar: 'كل مشروع بيتحفظ ويتفتح تاني.', en: 'Every project is saved and reopens.' }, ok: true },
         ].map((c) => `
@@ -132,6 +133,7 @@ export async function renderDashboard(ctx) {
       const kind = btn.dataset.launch;
       if (kind === 'topic') return topicDialog();
       if (kind === 't2v' || kind === 'i2v') return createProjectDialog();
+      if (kind === 'characters') return charactersDialog();
       if (kind === 'longform') return longformDialog();
       if (kind === 'director') return directorDialog();
       if (kind === 'ad') return adDialog();
@@ -168,6 +170,8 @@ async function topicDialog() {
       </select></div>
     <div class="field"><label class="label">${esc(localized({ ar: 'المقاس', en: 'Aspect' }))}</label>
       <select class="select" id="tp-aspect">${aspects.map((a) => `<option value="${esc(a)}">${esc(a)}</option>`).join('')}</select></div>
+    <div class="field"><label class="label">${esc(localized({ ar: 'الشخصية (اختياري)', en: 'Character (optional)' }))}</label>
+      <select class="select" id="tp-character"><option value="">${esc(localized({ ar: 'بدون شخصية محفوظة', en: 'No saved character' }))}</option></select></div>
     <div class="field"><label class="label">${esc(localized({ ar: 'الصوت', en: 'Voice' }))}</label>
       <select class="select" id="tp-voice">
         ${voices.map((v) => `<option value="${esc(v.id)}" ${v.available ? '' : 'disabled'}>${esc(nameOf(v.label))}${v.available ? '' : ' — ' + esc(localized({ ar: 'غير متاح على الخطة المجانية', en: 'not available on the free plan' }))}</option>`).join('')}
@@ -192,7 +196,8 @@ async function topicDialog() {
           const voice = wrap.querySelector('#tp-voice').value;
           try {
             const topicEnglish = wrap.querySelector('#tp-topic-en').value.trim();
-            const { plan } = await api.post('/api/formats/plan', { topic, topicEnglish, format, aspect, voice });
+            const characterId = wrap.querySelector('#tp-character')?.value || null;
+            const { plan } = await api.post('/api/formats/plan', { topic, topicEnglish, format, aspect, voice, characterId });
             const { project } = await api.post('/api/projects', {
               title: topic, aspect: plan.aspect, template: format, scenes: plan.scenes, locale: isAr ? 'ar' : 'en',
             });
@@ -207,6 +212,16 @@ async function topicDialog() {
       },
     ],
   });
+  try {
+    const { characters } = await api.get('/api/characters');
+    const chSel = wrap.querySelector('#tp-character');
+    characters.forEach((c) => {
+      const opt = document.createElement('option');
+      opt.value = c.id;
+      opt.textContent = c.name;
+      chSel.appendChild(opt);
+    });
+  } catch {}
   const fmtSel = wrap.querySelector('#tp-format');
   const applyDefaults = () => {
     const opt = fmtSel.selectedOptions[0];
@@ -389,4 +404,88 @@ async function longformDialog() {
     body: wrap,
     actions: [{ label: t('common.close'), kind: 'primary' }],
   });
+}
+
+
+// Character studio: one saved profile, one fixed description block, one reference still.
+async function charactersDialog() {
+  const isAr = (state.me?.locale || 'ar') === 'ar';
+  const { characters } = await api.get('/api/characters');
+  const wrap = document.createElement('div');
+  wrap.innerHTML = `
+    <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px">
+      ${characters.length ? characters.map((c) => `
+        <div class="card" style="display:flex;align-items:center;gap:10px;padding:10px 12px">
+          ${c.refUrl ? `<img src="${esc(c.refUrl)}" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:10px" />` : `<span class="tag">${esc(localized({ ar: 'بدون صورة', en: 'no still' }))}</span>`}
+          <div style="flex:1;min-width:0">
+            <b>${esc(c.name)}</b>
+            <div class="card-sub" style="margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.block)}</div>
+          </div>
+          <button class="btn sm ghost" data-del="${esc(c.id)}">${esc(t('common.delete'))}</button>
+        </div>`).join('') : `<div class="hint">${esc(localized({ ar: 'مفيش شخصيات محفوظة بعد.', en: 'No saved characters yet.' }))}</div>`}
+    </div>
+    <div class="field"><label class="label">${esc(localized({ ar: 'الاسم', en: 'Name' }))}</label><input class="input" id="ch-name" /></div>
+    <div class="field"><label class="label">${esc(localized({ ar: 'السن', en: 'Age' }))}</label><input class="input" id="ch-age" placeholder="32" /></div>
+    <div class="field"><label class="label">${esc(localized({ ar: 'الشكل (بالإنجليزي)', en: 'Appearance (English)' }))}</label><input class="input" id="ch-appearance" placeholder="tall, olive skin, short dark curly hair" /></div>
+    <div class="field"><label class="label">${esc(localized({ ar: 'الملابس', en: 'Clothing' }))}</label><input class="input" id="ch-clothing" placeholder="a navy linen shirt and a canvas apron" /></div>
+    <div class="field"><label class="label">${esc(localized({ ar: 'إكسسوارات', en: 'Accessories' }))}</label><input class="input" id="ch-accessories" placeholder="round brass glasses" /></div>
+    <div class="field"><label class="label">${esc(localized({ ar: 'تعبيرات الوجه', en: 'Facial expression' }))}</label><input class="input" id="ch-expression" placeholder="calm, slightly amused" /></div>
+    <div class="field"><label class="label">${esc(localized({ ar: 'طريقة الحركة', en: 'Movement style' }))}</label><input class="input" id="ch-movement" placeholder="steady, unhurried walk" /></div>
+    <div class="field"><label class="label">${esc(localized({ ar: 'الشخصية', en: 'Personality' }))}</label><input class="input" id="ch-personality" placeholder="warm, direct" /></div>
+    <div class="field"><label class="label">${esc(localized({ ar: 'صورة مرجعية (اختياري)', en: 'Reference still (optional)' }))}</label>
+      <input id="ch-file" type="file" accept="image/png,image/jpeg,image/webp" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none" />
+      <label for="ch-file" class="btn" id="ch-file-btn" style="width:100%;justify-content:center;cursor:pointer">${esc(localized({ ar: 'اختاري صورة للشخصية', en: 'Choose a still' }))}</label></div>
+    <div class="hint">${esc(localized({ ar: 'الوصف بيتكتب مرة واحدة وبيتحقن زي ما هو في كل مشهد — إعادة الصياغة هي اللي بتخلي الشخصية تتغيّر بين اللقطات. الصورة المرجعية بتقلل الاختلاف ومش بتمنعه.', en: 'The description is written once and injected verbatim into every shot — paraphrasing is what makes a character drift. The reference still reduces drift; it does not prevent it.' }))}</div>`;
+  const modalRef = modal({
+    title: localized({ ar: 'استوديو الشخصيات', en: 'Character studio' }),
+    body: wrap,
+    actions: [
+      { label: t('common.close'), kind: 'ghost' },
+      {
+        label: localized({ ar: 'احفظ الشخصية', en: 'Save the character' }),
+        kind: 'primary',
+        onClick: async () => {
+          const name = wrap.querySelector('#ch-name').value.trim();
+          if (!name) { toast(localized({ ar: 'اكتب الاسم.', en: 'Write the name.' }), 'error'); return false; }
+          try {
+            let refAssetId = null;
+            const file = wrap.querySelector('#ch-file').files?.[0];
+            if (file) {
+              const buf = await file.arrayBuffer();
+              const res = await fetch(`${window.__API_BASE__}/api/upload`, { method: 'POST', credentials: 'include', headers: { 'content-type': file.type || 'image/jpeg' }, body: buf });
+              if (res.ok) refAssetId = (await res.json()).asset?.id || null;
+            }
+            await api.post('/api/characters', {
+              name,
+              age: wrap.querySelector('#ch-age').value.trim(),
+              appearance: wrap.querySelector('#ch-appearance').value.trim(),
+              clothing: wrap.querySelector('#ch-clothing').value.trim(),
+              accessories: wrap.querySelector('#ch-accessories').value.trim(),
+              expression: wrap.querySelector('#ch-expression').value.trim(),
+              movement: wrap.querySelector('#ch-movement').value.trim(),
+              personality: wrap.querySelector('#ch-personality').value.trim(),
+              refAssetId,
+            });
+            toast(localized({ ar: 'الشخصية اتحفظت', en: 'Character saved' }), 'ok');
+            await charactersDialog();
+          } catch (err) {
+            toast(err.message, 'error');
+            return false;
+          }
+          return true;
+        },
+      },
+    ],
+  });
+  wrap.querySelectorAll('[data-del]').forEach((b) => {
+    b.onclick = async () => {
+      try { await api.del(`/api/characters/${b.dataset.del}`); toast(localized({ ar: 'اتشالت', en: 'Removed' }), 'ok'); await charactersDialog(); } catch (err) { toast(err.message, 'error'); }
+    };
+  });
+  const fileInput = wrap.querySelector('#ch-file');
+  fileInput.onchange = () => {
+    const f = fileInput.files?.[0];
+    if (f) wrap.querySelector('#ch-file-btn').textContent = f.name;
+  };
+  return modalRef;
 }
