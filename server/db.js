@@ -8,9 +8,20 @@ let pgPool = null;
 
 export async function initDb(dataDir = './storage') {
   const url = process.env.DATABASE_URL;
-  if (url && url.startsWith('postgres')) {
+  const hasDiscrete = Boolean(process.env.PGHOST && process.env.PGUSER);
+  if ((url && url.startsWith('postgres')) || hasDiscrete) {
     const pg = await import('pg');
-    pgPool = new pg.default.Pool({ connectionString: url, ssl: process.env.PGSSL === 'off' ? false : { rejectUnauthorized: false }, max: 5 });
+    const ssl = process.env.PGSSL === 'off' ? false : { rejectUnauthorized: false };
+    const opts = { ssl, max: 3, connectionTimeoutMillis: 15000 };
+    if (url && url.startsWith('postgres')) opts.connectionString = url;
+    else {
+      opts.host = process.env.PGHOST;
+      opts.port = Number(process.env.PGPORT || 5432);
+      opts.user = process.env.PGUSER;
+      opts.password = process.env.PGPASSWORD;
+      opts.database = process.env.PGDATABASE || 'postgres';
+    }
+    pgPool = new pg.default.Pool(opts);
     driver = 'pg';
   } else {
     const { DatabaseSync } = await import('node:sqlite');

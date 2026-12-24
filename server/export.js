@@ -43,6 +43,11 @@ async function hasFfmpeg() {
 }
 
 export async function exportProject(userId, projectId, request) {
+  if (process.env.SERVERLESS === '1') {
+    const err = new Error('This free serverless host cannot run ffmpeg. Open the project on a container deploy (or download the scenes) to render the final MP4.');
+    err.code = 'EXPORT_ENGINE_UNAVAILABLE';
+    throw err;
+  }
   if (!(await hasFfmpeg())) {
     const err = new Error('This server has no ffmpeg, so the final render cannot run here.');
     err.code = 'EXPORT_ENGINE_UNAVAILABLE';

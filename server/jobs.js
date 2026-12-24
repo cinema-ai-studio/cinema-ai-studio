@@ -192,7 +192,17 @@ async function handleVideoJob(job) {
     return;
   }
 
-  // succeeded -> download the real file
+  // succeeded -> keep the provider URL on serverless hosts, otherwise download the real file
+  if (process.env.SERVERLESS === '1') {
+    await run('INSERT INTO assets (id, user_id, project_id, scene_id, kind, path, url, meta, created_at) VALUES (?,?,?,?,?,?,?,?,?)', [
+      newId('ast_'), job.user_id, job.project_id, job.scene_id, 'video', null, polled.videoUrl,
+      JSON.stringify({ provider: job.provider, remote: true }), new Date().toISOString(),
+    ]);
+    await attachVideoToScene(job, polled.videoUrl, null, { provider: job.provider, remote: true });
+    await finish(job, { status: 'succeeded', progress: 100, result: JSON.stringify({ videoUrl: polled.videoUrl, remote: true }) });
+    return;
+  }
+
   const dir = await ensureMediaDirs(job.user_id);
   const fileName = `${job.id}.mp4`;
   const dest = path.join(dir, fileName);
