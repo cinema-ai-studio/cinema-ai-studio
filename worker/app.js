@@ -6,6 +6,7 @@ import { all, get, run, ensureSchema } from './db.js';
 import { hashPassword, verifyPassword, encryptJson, decryptJson, maskSecret, newId, randomToken } from './crypto.js';
 import { PROVIDER_CATALOG, catalogEntry, publicCatalog } from '../server/providers.js';
 import { TEMPLATES } from '../server/templates.js';
+import { FORMATS, VOICES, ASPECTS, planFormat } from '../server/formats.js';
 import { STYLES, CAMERA_MOVES, GRADES, QUALITY, TRANSITIONS, SPEEDS, planScenes, composePrompt, composeNegative } from '../server/planner.js';
 import { cuesFromScenes, toSrt, toVtt } from '../server/subtitles.js';
 import { STATIC, TYPES } from './static-assets.js';
@@ -605,6 +606,26 @@ app.get('/api/projects/:id/subtitles', async (c) => {
   return new Response(toSrt(cues), {
     headers: { 'Content-Type': 'application/x-subrip; charset=utf-8', 'Content-Disposition': `attachment; filename="${project.id}.srt"` },
   });
+});
+
+
+app.get('/api/formats', (c) =>
+  json(c, {
+    aspects: ASPECTS,
+    voices: VOICES,
+    formats: FORMATS.map((f) => ({
+      id: f.id, name: f.name, blurb: f.blurb, aspect: f.aspect, seconds: f.seconds,
+      sceneSeconds: f.sceneSeconds, pace: f.pace, hook: f.hook, caption: f.caption, voice: f.voice,
+      beats: f.beats,
+    })),
+  })
+);
+
+app.post('/api/formats/plan', async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const plan = planFormat(body.topic, body.format, { aspect: body.aspect, voice: body.voice });
+  if (!plan) return err(c, 400, 'BAD_PLAN', 'A topic and a known format are required.');
+  return json(c, { plan });
 });
 
 // ---------------------------------------------------------------- misc
