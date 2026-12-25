@@ -291,3 +291,28 @@ To build:
 5. Export consumes the timeline: composite video tracks, draw text, mix audio; keep the existing
    per-scene path working for older projects.
 6. Verify with a real export: two video tracks over each other, a text clip and a music track, measured.
+
+## Multitrack timeline — slice 1 shipped (25 Dec, evening)
+
+Live at #/timeline (sidebar الخط الزمني), public/js/views/timeline.js:
+- three lanes (video / text / audio) derived from project scenes + settings.musicTracks
+- tap-to-select then nudge 0.5 s / trim start / trim end (the phone path); mouse drag on desktop only
+- zoom, undo/redo (JSON snapshots, 60 deep), autosave debounce 1.2 s via PUT /api/projects/:id {settings}
+- verified live: clip moved 0 -> 23 px (46 px/s), saved timeline firstStart 0.5, undo restored 0 in both
+  the screen and the stored project.
+
+Next slice (not done yet):
+1. Export from the timeline: adapter mapping the video lane to exporter scenes (order, trim, speed) and the
+   audio lane to opts.audio.tracks; add an "Export from timeline" button with progress.
+2. Draw text-lane clips into exported frames (text is on the lane but not in the file yet).
+3. Composite two video tracks over each other (top lane over lower lane, alpha/transition).
+4. Verify with a real export: two video tracks + a text clip + music, measured on the file.
+
+Regression check after this build: VFX page ok (upload, chroma, flare, run button); studio page ok (6 scenes,
+generate/subtitles/export buttons); /api/characters returns 3 characters (200) but the character dialog was
+not opened in the check — verify the dialog first thing next run.
+
+## Queued briefs
+- Advanced Arabic AI Dubbing Studio (after multitrack is reported). Fixed constraints from main: no lip sync
+  (paid API), MSA/limited Egyptian only on free engines, NO voice cloning path at all — engine voices only,
+  and the page must say plainly what is missing.
