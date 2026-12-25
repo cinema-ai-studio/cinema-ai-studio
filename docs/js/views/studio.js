@@ -1,10 +1,10 @@
-import { api } from '../api.js?v=my2ivv82';
-import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my2ivv82';
-import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my2ivv82';
-import { generateInBrowser } from '../browser-gen.js?v=my2ivv82';
-import { t, localized } from '../i18n.js?v=my2ivv82';
-import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my2ivv82';
-import { state, navigate, refreshMe } from '../app.js?v=my2ivv82';
+import { api } from '../api.js?v=my2j2him';
+import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my2j2him';
+import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my2j2him';
+import { generateInBrowser } from '../browser-gen.js?v=my2j2him';
+import { t, localized } from '../i18n.js?v=my2j2him';
+import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my2j2him';
+import { state, navigate, refreshMe } from '../app.js?v=my2j2him';
 
 // Bundled CC0 music. The free serverless host cannot render music (no ffmpeg), so the app ships
 // a small library of public-domain tracks and mixes the chosen one in the browser export.
@@ -567,30 +567,18 @@ export async function renderStudio(ctx) {
         for (const sc of missing) {
           queueAllBtn.textContent = `${localized({ ar: 'بيولّد', en: 'Generating' })} ${done + 1}/${missing.length}`;
           try {
-            const { job } = await api.post('/api/generate', {
-              projectId: project.id,
-              sceneId: sc.id,
-              mode: sc.mode || 'text2video',
+            // The browser does the generating: the free Space's quota follows the caller's
+            // network, and the serverless egress has none.
+            const clip = await generateInBrowser({
               prompt: sc.prompt || sc.text,
-              duration: sc.duration || 4,
-              style: sc.style || 'cinematic',
-              cameraMove: sc.cameraMove || 'static',
-              quality: sc.quality || 'standard',
-              imageAssetId: sc.imageAssetId || null,
+              seconds: Math.min(8, Number(sc.duration) || 4),
+              aspect: project.aspect,
+              imageUrl: sc.imageUrl || null,
             });
-            for (let i = 0; i < 45; i += 1) {
-              await new Promise((r) => setTimeout(r, 4000));
-              const res = await api.get(`/api/jobs/${job.id}`);
-              const st = res.job?.status;
-              if (st === 'succeeded') { done += 1; break; }
-              if (st === 'failed' || st === 'canceled') {
-                toast(localized({ ar: `مشهد ${sc.order + 1} فشل عند المزوّد — وقفت هنا.`, en: `Scene ${sc.order + 1} failed at the provider — stopping here.` }), 'error');
-                queueAllBtn.disabled = false;
-                queueAllBtn.textContent = localized({ ar: 'كمّل المشاهد الناقصة', en: 'Generate the missing scenes' });
-                await refresh();
-                return;
-              }
-            }
+            await api.post(`/api/projects/${project.id}/scenes/${sc.id}/attach`, {
+              b64: clip.b64, mime: 'video/mp4', duration: Math.min(8, Number(sc.duration) || 4),
+            });
+            done += 1;
             await refresh();
           } catch (err) {
             toast(err.message, 'error');
