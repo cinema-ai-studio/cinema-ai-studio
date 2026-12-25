@@ -7,6 +7,7 @@ import { renderStudio } from './views/studio.js';
 import { renderTemplates } from './views/templates.js';
 import { renderSettings } from './views/settings.js';
 import { renderPlans } from './views/plans.js';
+import { renderVfx } from './views/vfx.js';
 
 export const state = {
   me: null,
@@ -60,6 +61,7 @@ function parseRoute() {
 const NAV = [
   { id: 'dashboard', icon: icons.dashboard, path: '/dashboard' },
   { id: 'templates', icon: icons.templates, path: '/templates' },
+  { id: 'vfx', icon: icons.studio || icons.templates, path: '/vfx' },
   { id: 'settings', icon: icons.settings, path: '/settings' },
   { id: 'plans', icon: icons.plans, path: '/plans' },
 ];
@@ -212,6 +214,7 @@ async function render() {
     else if (route.name === 'templates') await renderTemplates(ctx);
     else if (route.name === 'settings') await renderSettings(ctx);
     else if (route.name === 'plans') await renderPlans(ctx);
+    else if (route.name === 'vfx') await renderVfx(ctx);
     else if (route.name === 'studio') await renderStudio(ctx);
     else navigate('/dashboard');
   } catch (err) {

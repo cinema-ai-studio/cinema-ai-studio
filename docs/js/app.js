@@ -1,12 +1,13 @@
-import { api, ApiError } from './api.js?v=my36g503';
-import { setLocale, t, getLocale } from './i18n.js?v=my36g503';
-import { icons, esc, initials, toast } from './ui.js?v=my36g503';
-import { renderAuth } from './views/auth.js?v=my36g503';
-import { renderDashboard } from './views/dashboard.js?v=my36g503';
-import { renderStudio } from './views/studio.js?v=my36g503';
-import { renderTemplates } from './views/templates.js?v=my36g503';
-import { renderSettings } from './views/settings.js?v=my36g503';
-import { renderPlans } from './views/plans.js?v=my36g503';
+import { api, ApiError } from './api.js?v=my36o3f8';
+import { setLocale, t, getLocale } from './i18n.js?v=my36o3f8';
+import { icons, esc, initials, toast } from './ui.js?v=my36o3f8';
+import { renderAuth } from './views/auth.js?v=my36o3f8';
+import { renderDashboard } from './views/dashboard.js?v=my36o3f8';
+import { renderStudio } from './views/studio.js?v=my36o3f8';
+import { renderTemplates } from './views/templates.js?v=my36o3f8';
+import { renderSettings } from './views/settings.js?v=my36o3f8';
+import { renderPlans } from './views/plans.js?v=my36o3f8';
+import { renderVfx } from './views/vfx.js?v=my36o3f8';
 
 export const state = {
   me: null,
@@ -60,6 +61,7 @@ function parseRoute() {
 const NAV = [
   { id: 'dashboard', icon: icons.dashboard, path: '/dashboard' },
   { id: 'templates', icon: icons.templates, path: '/templates' },
+  { id: 'vfx', icon: icons.studio || icons.templates, path: '/vfx' },
   { id: 'settings', icon: icons.settings, path: '/settings' },
   { id: 'plans', icon: icons.plans, path: '/plans' },
 ];
@@ -212,6 +214,7 @@ async function render() {
     else if (route.name === 'templates') await renderTemplates(ctx);
     else if (route.name === 'settings') await renderSettings(ctx);
     else if (route.name === 'plans') await renderPlans(ctx);
+    else if (route.name === 'vfx') await renderVfx(ctx);
     else if (route.name === 'studio') await renderStudio(ctx);
     else navigate('/dashboard');
   } catch (err) {

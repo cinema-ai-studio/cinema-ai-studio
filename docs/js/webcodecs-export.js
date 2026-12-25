@@ -9,7 +9,7 @@
 // A scene without a real video URL is skipped; a track that will not load is reported, never
 // replaced with silence pretending to be it.
 
-import { Muxer, ArrayBufferTarget } from './vendor/mp4-muxer.js?v=my36g503';
+import { Muxer, ArrayBufferTarget } from './vendor/mp4-muxer.js?v=my36o3f8';
 
 const VIDEO_CODECS = ['avc1.42E01E', 'avc1.4D401F', 'avc1.640028'];
 const AUDIO_CODECS = ['opus'];
@@ -147,6 +147,17 @@ export async function exportProjectMp4(scenes, opts = {}) {
   const shakeAmount = Math.max(0, Math.min(1, Number(fx.shake) || 0));
   const grainAmount = Math.max(0, Math.min(1, Number(fx.grain) || 0));
   const vignette = !!fx.vignette;
+  // Motion blur: every encoded frame is blended with the previous one, so a moving subject
+  // leaves a real trail. This is temporal accumulation on the pixels, not a CSS filter.
+  const motionBlur = !!fx.blur;
+  let prevFrameCanvas = null;
+  let prevFrameCtx = null;
+  if (motionBlur) {
+    prevFrameCanvas = document.createElement('canvas');
+    prevFrameCanvas.width = width;
+    prevFrameCanvas.height = height;
+    prevFrameCtx = prevFrameCanvas.getContext('2d', { alpha: false });
+  }
   let noiseTiles = null;
   if (grainAmount > 0) {
     // Three tiles, re-offset every frame: real grain changes from frame to frame. A single
@@ -250,9 +261,19 @@ export async function exportProjectMp4(scenes, opts = {}) {
         paint(video, scene, 1, f);
       }
       finishFrame(f);
+      if (motionBlur && prevFrameCtx) {
+        ctx2d.save();
+        ctx2d.globalAlpha = 0.45;
+        ctx2d.drawImage(prevFrameCanvas, 0, 0);
+        ctx2d.restore();
+      }
       const frame = new VideoFrame(canvas, { timestamp: cursorUs, duration: frameDur });
       videoEncoder.encode(frame, { keyFrame: frameIndex % (fps * 2) === 0 });
       frame.close();
+      if (motionBlur && prevFrameCtx) {
+        prevFrameCtx.globalAlpha = 1;
+        prevFrameCtx.drawImage(canvas, 0, 0);
+      }
       frameIndex += 1;
       cursorUs += frameDur;
       onProgress({
