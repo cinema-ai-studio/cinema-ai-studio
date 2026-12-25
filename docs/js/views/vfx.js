@@ -2,9 +2,9 @@
 // Nothing is uploaded to a server, and nothing here is a preview filter: the effects are baked
 // into the frames that get encoded, and the file she downloads is the processed one.
 
-import { esc } from '../ui.js?v=my373nnw';
-import { getLocale } from '../i18n.js?v=my373nnw';
-import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my373nnw';
+import { esc } from '../ui.js?v=my377gnr';
+import { getLocale } from '../i18n.js?v=my377gnr';
+import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my377gnr';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
@@ -56,6 +56,10 @@ export async function renderVfx(ctx) {
               <input type="range" id="vfx-chroma-tol" min="0.08" max="0.5" step="0.02" value="0.22" style="flex:1" />
             </label>
           </div>
+          <label style="display:flex;gap:8px;align-items:center">
+            <input type="checkbox" id="vfx-flare" />
+            ${esc(L('لينس فلير (انعكاس ضوء العدسة)', 'Lens flare'))}
+          </label>
           <label style="display:flex;gap:8px;align-items:center">
             <input type="checkbox" id="vfx-shake-on" />
             ${esc(L('اهتزاز كاميرا', 'Camera shake'))}
@@ -195,6 +199,7 @@ export async function renderVfx(ctx) {
         ? Number(view.querySelector('#vfx-shake').value) || 0
         : 0,
     };
+    if (view.querySelector('#vfx-flare').checked) effects.flare = 0.7;
     if (chromaToggle.checked) {
       effects.chroma = {
         color: view.querySelector('#vfx-chroma-color').value || '#00b140',

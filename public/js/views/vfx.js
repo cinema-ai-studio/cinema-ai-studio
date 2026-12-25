@@ -57,6 +57,10 @@ export async function renderVfx(ctx) {
             </label>
           </div>
           <label style="display:flex;gap:8px;align-items:center">
+            <input type="checkbox" id="vfx-flare" />
+            ${esc(L('لينس فلير (انعكاس ضوء العدسة)', 'Lens flare'))}
+          </label>
+          <label style="display:flex;gap:8px;align-items:center">
             <input type="checkbox" id="vfx-shake-on" />
             ${esc(L('اهتزاز كاميرا', 'Camera shake'))}
           </label>
@@ -195,6 +199,7 @@ export async function renderVfx(ctx) {
         ? Number(view.querySelector('#vfx-shake').value) || 0
         : 0,
     };
+    if (view.querySelector('#vfx-flare').checked) effects.flare = 0.7;
     if (chromaToggle.checked) {
       effects.chroma = {
         color: view.querySelector('#vfx-chroma-color').value || '#00b140',

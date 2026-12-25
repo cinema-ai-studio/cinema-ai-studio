@@ -9,7 +9,7 @@
 // A scene without a real video URL is skipped; a track that will not load is reported, never
 // replaced with silence pretending to be it.
 
-import { Muxer, ArrayBufferTarget } from './vendor/mp4-muxer.js?v=my373nnw';
+import { Muxer, ArrayBufferTarget } from './vendor/mp4-muxer.js?v=my377gnr';
 
 const VIDEO_CODECS = ['avc1.42E01E', 'avc1.4D401F', 'avc1.640028'];
 const AUDIO_CODECS = ['opus'];
@@ -256,6 +256,68 @@ export async function exportProjectMp4(scenes, opts = {}) {
     ctx2d.drawImage(backgroundEl, (width - dw) / 2, (height - dh) / 2, dw, dh);
   };
 
+  // Lens flare: the frame itself is sampled to find the real light source, and the flare is drawn
+  // where that light is. No light in frame means no flare, so it never sits pasted in a corner.
+  const flareAmount = Math.max(0, Math.min(1, Number(fx.flare) || 0));
+  let flareSample = null;
+  let flareCtx = null;
+  if (flareAmount) {
+    flareSample = document.createElement('canvas');
+    flareSample.width = 64;
+    flareSample.height = 88;
+    flareCtx = flareSample.getContext('2d', { willReadFrequently: true });
+  }
+  const drawFlare = () => {
+    if (!flareAmount || !flareCtx) return;
+    flareCtx.drawImage(canvas, 0, 0, flareSample.width, flareSample.height);
+    const data = flareCtx.getImageData(0, 0, flareSample.width, flareSample.height).data;
+    let best = -1;
+    let bx = 0;
+    let by = 0;
+    for (let i = 0, p = 0; i < data.length; i += 4, p += 1) {
+      const l = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      if (l > best) { best = l; bx = p % flareSample.width; by = Math.floor(p / flareSample.width); }
+    }
+    if (best < 200) return; // nothing bright enough to be a light source
+    const strength = Math.min(1, (best - 200) / 55) * flareAmount;
+    if (strength <= 0.01) return;
+    const cx = (bx / flareSample.width) * width;
+    const cy = (by / flareSample.height) * height;
+    const r = Math.max(width, height) * 0.22;
+    ctx2d.save();
+    ctx2d.globalCompositeOperation = 'screen';
+    const halo = ctx2d.createRadialGradient(cx, cy, 0, cx, cy, r);
+    halo.addColorStop(0, `rgba(255,248,220,${0.75 * strength})`);
+    halo.addColorStop(0.25, `rgba(255,214,140,${0.35 * strength})`);
+    halo.addColorStop(1, 'rgba(255,180,80,0)');
+    ctx2d.fillStyle = halo;
+    ctx2d.beginPath();
+    ctx2d.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx2d.fill();
+    // ghosts along the axis from the light through the centre of the frame
+    const gx = (width / 2 - cx) * 2;
+    const gy = (height / 2 - cy) * 2;
+    for (const k of [0.6, 1.4, 2.2]) {
+      const gpx = cx + gx * k;
+      const gpy = cy + gy * k;
+      const rr = Math.min(width, height) * (0.05 + 0.03 * k);
+      const ghost = ctx2d.createRadialGradient(gpx, gpy, 0, gpx, gpy, rr);
+      ghost.addColorStop(0, `rgba(140,200,255,${0.22 * strength})`);
+      ghost.addColorStop(1, 'rgba(140,200,255,0)');
+      ctx2d.fillStyle = ghost;
+      ctx2d.beginPath();
+      ctx2d.arc(gpx, gpy, rr, 0, Math.PI * 2);
+      ctx2d.fill();
+    }
+    const streak = ctx2d.createLinearGradient(cx - width * 0.45, cy, cx + width * 0.45, cy);
+    streak.addColorStop(0, 'rgba(255,220,160,0)');
+    streak.addColorStop(0.5, `rgba(255,235,200,${0.3 * strength})`);
+    streak.addColorStop(1, 'rgba(255,220,160,0)');
+    ctx2d.fillStyle = streak;
+    ctx2d.fillRect(cx - width * 0.45, cy - height * 0.004, width * 0.9, height * 0.008);
+    ctx2d.restore();
+  };
+
   const shakeAt = (frameNo) => {
     if (!shakeAmount) return { x: 0, y: 0 };
     const t = frameNo / 3;
@@ -265,6 +327,7 @@ export async function exportProjectMp4(scenes, opts = {}) {
     };
   };
   const finishFrame = (frameNo) => {
+    drawFlare();
     if (vignette) {
       const g = ctx2d.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.25, width / 2, height / 2, Math.max(width, height) * 0.75);
       g.addColorStop(0, 'rgba(0,0,0,0)');
