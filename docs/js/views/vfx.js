@@ -2,9 +2,9 @@
 // Nothing is uploaded to a server, and nothing here is a preview filter: the effects are baked
 // into the frames that get encoded, and the file she downloads is the processed one.
 
-import { esc } from '../ui.js?v=my373c7i';
-import { getLocale } from '../i18n.js?v=my373c7i';
-import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my373c7i';
+import { esc } from '../ui.js?v=my373nnw';
+import { getLocale } from '../i18n.js?v=my373nnw';
+import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my373nnw';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
@@ -147,10 +147,28 @@ export async function renderVfx(ctx) {
       meta.textContent = L('الملف ده مش فيديو المتصفح يقدر يقراه.', 'The browser could not read this file as video.');
       return;
     }
+    let duration = probe.duration;
+    if (!Number.isFinite(duration) || duration <= 0) {
+      // A webm straight out of a recorder, and some .mov files, report no duration until they are
+      // seeked. Ask for the end of the file so the export knows how long the clip is.
+      await new Promise((resolve) => {
+        probe.onseeked = resolve;
+        probe.currentTime = 1e6;
+        setTimeout(resolve, 2500);
+      });
+      duration = Number.isFinite(probe.duration) && probe.duration > 0 ? probe.duration : 0;
+    }
+    if (!duration) {
+      meta.textContent = L(
+        'المتصفح مش قادر يقرأ مدة الملف ده. جرّبي MP4.',
+        'The browser could not read this file\'s duration. Try an MP4.',
+      );
+      return;
+    }
     current = {
       url,
       name: file.name || 'clip.mp4',
-      duration: probe.duration || 0,
+      duration,
       width: probe.videoWidth,
       height: probe.videoHeight,
     };
