@@ -798,6 +798,42 @@ app.delete('/api/characters/:id', async (c) => {
   return json(c, { ok: true });
 });
 
+// Browser-side generation: the free Space attributes GPU quota to the caller's network, and a
+// serverless egress shares an exhausted one. The browser submits, polls and fetches the clip, then
+// hands the bytes here to be stored like any other clip.
+app.post('/api/projects/:id/scenes/:sceneId/attach', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  const body = await c.req.json().catch(() => ({}));
+  const b64 = String(body.b64 || '');
+  if (!b64) return err(c, 400, 'VIDEO_REQUIRED', 'No video was sent.');
+  const bytes = Math.floor((b64.length * 3) / 4);
+  if (bytes > 14000000) return err(c, 413, 'TOO_LARGE', 'The clip is larger than this host will store.');
+  const project = await get(c.env, 'SELECT * FROM projects WHERE id = ? AND user_id = ?', [c.req.param('id'), user.id]);
+  if (!project) return err(c, 404, 'NOT_FOUND', 'Project not found.');
+  const scenes = JSON.parse(project.scenes || '[]');
+  const idx = scenes.findIndex((s) => s.id === c.req.param('sceneId'));
+  if (idx === -1) return err(c, 404, 'SCENE_NOT_FOUND', 'Scene not found in this project.');
+  const seconds = Math.min(20, Math.max(1, Number(body.duration) || scenes[idx].duration || 4));
+  const cost = Math.max(2, Math.ceil(seconds * CREDITS_PER_SECOND));
+  if (user.credits < cost) return err(c, 402, 'INSUFFICIENT_CREDITS', `This shot needs ${cost} credits and you have ${user.credits}.`, { needed: cost, available: user.credits });
+  const mediaId = newId('med_');
+  await run(c.env, 'INSERT INTO media (id, user_id, kind, mime, b64, created_at) VALUES (?,?,?,?,?,?)', [
+    mediaId, user.id, 'video', 'video/mp4', b64, nowIso(),
+  ]);
+  const url = mediaUrl(c, mediaId);
+  scenes[idx] = { ...scenes[idx], videoUrl: url, videoAssetId: mediaId, videoProvider: 'browser-hf-space', status: 'ready', generatedAt: nowIso() };
+  await run(c.env, 'UPDATE projects SET scenes = ?, updated_at = ? WHERE id = ?', [JSON.stringify(scenes), nowIso(), project.id]);
+  await run(c.env, 'UPDATE users SET credits = credits - ? WHERE id = ?', [cost, user.id]);
+  await run(c.env, 'INSERT INTO credit_ledger (id, user_id, delta, reason, job_id, created_at) VALUES (?,?,?,?,?,?)', [
+    newId('led_'), user.id, -cost, `browser-video:${scenes[idx].id}`, null, nowIso(),
+  ]);
+  await run(c.env, 'INSERT INTO assets (id, user_id, project_id, scene_id, kind, path, url, meta, created_at) VALUES (?,?,?,?,?,?,?,?,?)', [
+    newId('ast_'), user.id, project.id, scenes[idx].id, 'video', null, url, JSON.stringify({ provider: 'browser-hf-space', bytes }), nowIso(),
+  ]);
+  return json(c, { scene: { id: scenes[idx].id, videoUrl: url }, credits: user.credits - cost });
+});
+
 // ---------------------------------------------------------------- misc
 
 app.get('/api/templates', (c) => json(c, { templates: TEMPLATES }));

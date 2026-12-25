@@ -1,9 +1,10 @@
-import { api } from '../api.js?v=my1zcxo7';
-import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my1zcxo7';
-import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my1zcxo7';
-import { t, localized } from '../i18n.js?v=my1zcxo7';
-import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my1zcxo7';
-import { state, navigate, refreshMe } from '../app.js?v=my1zcxo7';
+import { api } from '../api.js?v=my2ivv82';
+import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my2ivv82';
+import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my2ivv82';
+import { generateInBrowser } from '../browser-gen.js?v=my2ivv82';
+import { t, localized } from '../i18n.js?v=my2ivv82';
+import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my2ivv82';
+import { state, navigate, refreshMe } from '../app.js?v=my2ivv82';
 
 // Bundled CC0 music. The free serverless host cannot render music (no ffmpeg), so the app ships
 // a small library of public-domain tracks and mixes the chosen one in the browser export.
@@ -325,6 +326,7 @@ export async function renderStudio(ctx) {
         <button class="btn primary" id="generate-btn" style="width:100%" ${job ? 'disabled' : ''}>
           ${icons.spark}<span>${job ? `${esc(t('studio.generating'))} ${job.progress || 0}%` : esc(t('studio.generate'))}</span>
         </button>
+        <button class="btn" id="browser-gen-btn" style="width:100%">${esc(localized({ ar: 'توليد من المتصفح (حصة الشبكة)', en: 'Generate in the browser (network quota)' }))}</button>
         <div class="hint" style="text-align:center">${esc(t('studio.cost', { n: cost }))} · ${state.me?.credits ?? 0} ${esc(t('common.credits'))}</div>
         ${
           job
@@ -790,6 +792,36 @@ export async function renderStudio(ctx) {
         scheduleSave();
       };
     });
+    const browserGenBtn = document.getElementById('browser-gen-btn');
+    if (browserGenBtn) {
+      browserGenBtn.onclick = async () => {
+        const s2 = scene();
+        if (!s2) return;
+        browserGenBtn.disabled = true;
+        const label = browserGenBtn.textContent;
+        try {
+          const result = await generateInBrowser({
+            prompt: s2.prompt || s2.text || '',
+            seconds: Math.min(8, Number(s2.duration) || 2),
+            aspect: project.aspect,
+            imageUrl: s2.imageUrl || null,
+            onProgress: (p) => { browserGenBtn.textContent = `${localized({ ar: 'بيولّد', en: 'Generating' })} ${p}%`; },
+          });
+          browserGenBtn.textContent = localized({ ar: 'بيحفظ', en: 'Saving' });
+          await api.post(`/api/projects/${project.id}/scenes/${s2.id}/attach`, {
+            b64: result.b64, mime: 'video/mp4', duration: Math.min(8, Number(s2.duration) || 2),
+          });
+          toast(localized({ ar: 'المشهد اتولّد واتحفظ', en: 'Scene generated and saved' }), 'ok');
+          await refresh();
+          await refreshMe();
+        } catch (err) {
+          toast(err.message, 'error');
+        } finally {
+          browserGenBtn.disabled = false;
+          browserGenBtn.textContent = label;
+        }
+      };
+    }
     const genBtn = document.getElementById('generate-btn');
     if (genBtn) {
       genBtn.onclick = async () => {

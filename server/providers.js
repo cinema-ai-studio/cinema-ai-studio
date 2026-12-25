@@ -65,10 +65,10 @@ async function fetchJson(url, opts = {}, timeoutMs = 60000) {
 const GRADIO_PRESETS = {
   'Lightricks/ltx-video-distilled': {
     label: 'LTX-Video 13B (Lightricks, ZeroGPU)',
-    // The Space is public. Sending an account token ties every call to that account's ZeroGPU
-    // quota, which runs out after a handful of clips and then answers "no video was returned".
-    // Anonymous calls to the same public Space keep working, so this preset never sends a token.
-    publicNoAuth: true,
+    // ZeroGPU quota is attributed by identity: anonymous calls from a shared egress (a serverless
+    // function) get none and fail with "no video was returned", while the same call from a browser
+    // on another IP works. So a token is required here — it moves the quota onto the account.
+    publicNoAuth: false,
     endpoints: { text: 'text_to_video', image: 'image_to_video' },
     build(req, kind) {
       const { width, height } = dimsFor(req.aspect, req.resolution);
