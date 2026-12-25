@@ -268,3 +268,26 @@ account until verification succeeds. Options for the next run, in order:
   background replacement, together with adding her own audio track back to the VFX output (a silent
   result is the first complaint); 3) lens flare; explosions/fire/smoke/rain only with real CC0 overlays.
   Output currently has no sound and processing is slow (~2.5 min for 8 s at 512x704).
+
+## VFX chain complete (25 Dec, evening) + multitrack studio plan
+
+Chroma key, background replacement, audio track and lens flare are built and measured:
+- chroma tolerance: 0.12 keeps 98.6% of the subject with 11 green pixels left; 0.22 (default, now the
+  slider maximum) removes all green and shaves ~5% of the subject edge; 0.35 destroyed the subject.
+- audio: muxed Opus track decoded in Chrome, -11.0 dBFS average / -7.9 dBFS peak for a 0.4-amplitude tone.
+- lens flare: follows the brightest light source; ring luminance 17.3 -> 37.7 and 17.2 -> 38.2 as the light moved.
+
+## Multitrack studio brief (queued after VFX)
+
+Already real: one video track (project scenes), multitrack audio mixing with per-track volume/start/loop,
+burned subtitles, per-scene speed and transitions in the export, colour grading presets.
+To build:
+1. Timeline model: tracks[] of kind video|text|audio, clips with start/in/out/speed/transition/grade,
+   stored as JSON on the project (settings.timeline) with the scenes list kept as the default video track.
+2. Editor UI: track lanes, clip blocks, trimming handles, zoom; drag on desktop, tap-to-select then
+   tap-to-place on phones (main's instruction: do not force drag on small screens).
+3. Undo/redo as a snapshot command stack; autosave debounced to the API (main: do these early).
+4. Text/subtitle track rendered into the frame at export, not burned from scene text.
+5. Export consumes the timeline: composite video tracks, draw text, mix audio; keep the existing
+   per-scene path working for older projects.
+6. Verify with a real export: two video tracks over each other, a text clip and a music track, measured.
