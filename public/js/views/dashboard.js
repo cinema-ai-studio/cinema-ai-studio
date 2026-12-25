@@ -197,9 +197,11 @@ async function topicDialog() {
           try {
             const topicEnglish = wrap.querySelector('#tp-topic-en').value.trim();
             const characterId = wrap.querySelector('#tp-character')?.value || null;
+            const chosen = characterList.find((c) => c.id === characterId) || null;
             const { plan } = await api.post('/api/formats/plan', { topic, topicEnglish, format, aspect, voice, characterId });
             const { project } = await api.post('/api/projects', {
               title: topic, aspect: plan.aspect, template: format, scenes: plan.scenes, locale: isAr ? 'ar' : 'en',
+              characterId: characterId || null, characterRefUrl: chosen?.refUrl || null,
             });
             toast(localized({ ar: `اتخطط ${plan.scenes.length} مشاهد`, en: `${plan.scenes.length} scenes planned` }), 'ok');
             navigate(`/studio/${project.id}`);
@@ -212,8 +214,10 @@ async function topicDialog() {
       },
     ],
   });
+  let characterList = [];
   try {
     const { characters } = await api.get('/api/characters');
+    characterList = characters || [];
     const chSel = wrap.querySelector('#tp-character');
     characters.forEach((c) => {
       const opt = document.createElement('option');

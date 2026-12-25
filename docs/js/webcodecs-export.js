@@ -9,7 +9,7 @@
 // A scene without a real video URL is skipped; a track that will not load is reported, never
 // replaced with silence pretending to be it.
 
-import { Muxer, ArrayBufferTarget } from './vendor/mp4-muxer.js?v=my2j2him';
+import { Muxer, ArrayBufferTarget } from './vendor/mp4-muxer.js?v=my365w5l';
 
 const VIDEO_CODECS = ['avc1.42E01E', 'avc1.4D401F', 'avc1.640028'];
 const AUDIO_CODECS = ['opus'];
@@ -141,14 +141,64 @@ export async function exportProjectMp4(scenes, opts = {}) {
     }
   }
 
-  const paint = (video, scene, alpha = 1) => {
+  // Real frame effects, applied to the pixels that get encoded: a camera shake moves the draw,
+  // a vignette darkens the edges, and film grain adds noise. Nothing here is a label on a button.
+  const fx = (opts && opts.effects) || {};
+  const shakeAmount = Math.max(0, Math.min(1, Number(fx.shake) || 0));
+  const grainAmount = Math.max(0, Math.min(1, Number(fx.grain) || 0));
+  const vignette = !!fx.vignette;
+  let noiseCanvas = null;
+  if (grainAmount > 0) {
+    noiseCanvas = document.createElement('canvas');
+    noiseCanvas.width = 160;
+    noiseCanvas.height = 90;
+    const nctx = noiseCanvas.getContext('2d');
+    const img = nctx.createImageData(noiseCanvas.width, noiseCanvas.height);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const v = 128 + (Math.random() * 255 - 127);
+      img.data[i] = v; img.data[i + 1] = v; img.data[i + 2] = v; img.data[i + 3] = 255;
+    }
+    nctx.putImageData(img, 0, 0);
+  }
+  const shakeAt = (frameNo) => {
+    if (!shakeAmount) return { x: 0, y: 0 };
+    const t = frameNo / 3;
+    return {
+      x: Math.sin(t * 1.7) * shakeAmount * width * 0.006,
+      y: Math.cos(t * 2.3) * shakeAmount * height * 0.006,
+    };
+  };
+  const finishFrame = (frameNo) => {
+    if (vignette) {
+      const g = ctx2d.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.25, width / 2, height / 2, Math.max(width, height) * 0.75);
+      g.addColorStop(0, 'rgba(0,0,0,0)');
+      g.addColorStop(1, `rgba(0,0,0,${0.35 + shakeAmount * 0.1})`);
+      ctx2d.save();
+      ctx2d.fillStyle = g;
+      ctx2d.fillRect(0, 0, width, height);
+      ctx2d.restore();
+    }
+    if (noiseCanvas && grainAmount > 0) {
+      ctx2d.save();
+      ctx2d.globalAlpha = grainAmount * 0.18;
+      ctx2d.globalCompositeOperation = 'overlay';
+      const pattern = ctx2d.createPattern(noiseCanvas, 'repeat');
+      ctx2d.fillStyle = pattern;
+      ctx2d.fillRect(0, 0, width, height);
+      ctx2d.restore();
+    }
+  };
+
+  const paint = (video, scene, alpha = 1, frameNo = 0) => {
     const vw = video.videoWidth || width;
     const vh = video.videoHeight || height;
     const scale = Math.max(width / vw, height / vh);
     const dw = vw * scale;
     const dh = vh * scale;
+    const off = shakeAt(frameNo);
     ctx2d.save();
     ctx2d.globalAlpha = alpha;
+    ctx2d.translate(off.x, off.y);
     const filter = scene.gradeFilter && scene.gradeFilter !== 'none' ? scene.gradeFilter : 'none';
     ctx2d.filter = filter; // real pixel work: the grade is baked into every encoded frame
     ctx2d.drawImage(video, (width - dw) / 2, (height - dh) / 2, dw, dh);
@@ -184,11 +234,12 @@ export async function exportProjectMp4(scenes, opts = {}) {
         } catch {
           /* the previous shot keeps its last painted frame */
         }
-        paint(prevVideo, usable[i - 1], 1);
-        paint(video, scene, alpha);
+        paint(prevVideo, usable[i - 1], 1, f);
+        paint(video, scene, alpha, f);
       } else {
-        paint(video, scene, 1);
+        paint(video, scene, 1, f);
       }
+      finishFrame(f);
       const frame = new VideoFrame(canvas, { timestamp: cursorUs, duration: frameDur });
       videoEncoder.encode(frame, { keyFrame: frameIndex % (fps * 2) === 0 });
       frame.close();

@@ -266,7 +266,7 @@ app.get('/api/projects', async (c) => {
 app.post('/api/projects', async (c) => {
   const user = await requireUser(c);
   if (!user) return;
-  const { title, aspect, template, locale, scenes: planned } = await c.req.json().catch(() => ({}));
+  const { title, aspect, template, locale, scenes: planned, characterId, characterRefUrl } = await c.req.json().catch(() => ({}));
   const tpl = TEMPLATES.find((t) => t.id === template);
   // A planned project (the social formats) arrives with its scenes already written.
   if (Array.isArray(planned) && planned.length) {
@@ -285,7 +285,10 @@ app.post('/api/projects', async (c) => {
     await run(c.env, 'INSERT INTO projects (id, user_id, title, aspect, template, locale, scenes, settings, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)', [
       planId, user.id, String(title || 'Untitled project').slice(0, 120),
       aspect || '9:16', template || null, locale === 'en' ? 'en' : user.locale || 'ar',
-      JSON.stringify(scenesFromPlan), JSON.stringify({ musicVolume: 0.18, transitions: 'fade', format: template || null }), planTs, planTs,
+      JSON.stringify(scenesFromPlan), JSON.stringify({
+        musicVolume: 0.18, transitions: 'fade', format: template || null,
+        characterId: characterId || null, characterRefUrl: characterRefUrl || null,
+      }), planTs, planTs,
     ]);
     const plannedRow = await get(c.env, 'SELECT * FROM projects WHERE id = ?', [planId]);
     return json(c, { project: projectJson(plannedRow) });
@@ -517,8 +520,10 @@ app.post('/api/generate', async (c) => {
   let imageUrl = null;
   if (kind === 'image2video') {
     const asset = await get(c.env, 'SELECT * FROM assets WHERE id = ? AND user_id = ?', [imageAssetId || scene.imageAssetId, user.id]);
-    if (!asset) return err(c, 400, 'IMAGE_REQUIRED', 'Upload the image you want to animate first.');
-    imageUrl = asset.url;
+    // A saved character's reference still is a valid starting frame for any scene without its own.
+    const settings = JSON.parse(project.settings || '{}');
+    imageUrl = asset ? asset.url : settings.characterRefUrl || null;
+    if (!imageUrl) return err(c, 400, 'IMAGE_REQUIRED', 'Upload the image you want to animate first.');
   }
   const jobId = newId('job_');
   const ts = nowIso();
@@ -663,7 +668,8 @@ app.post('/api/formats/plan', async (c) => {
   if (body.characterId) {
     const ch = await get(c.env, 'SELECT * FROM characters WHERE id = ? AND user_id = ?', [String(body.characterId), user.id]);
     if (ch) {
-      const block = characterBlock(JSON.parse(ch.profile || '{}'));
+      const chProfile = JSON.parse(ch.profile || '{}');
+      const block = chProfile.blockEn || null;
       if (block) plan.scenes = plan.scenes.map((sc) => ({ ...sc, visualPrompt: `${block}. ${sc.visualPrompt}` }));
       plan.character = { id: ch.id, name: ch.name, refUrl: ch.ref_url || null, block };
     }
@@ -694,7 +700,8 @@ app.post('/api/director/plan', async (c) => {
   if (body.characterId) {
     const ch = await get(c.env, 'SELECT * FROM characters WHERE id = ? AND user_id = ?', [String(body.characterId), user.id]);
     if (ch) {
-      const block = characterBlock(JSON.parse(ch.profile || '{}'));
+      const chProfile2 = JSON.parse(ch.profile || '{}');
+      const block = chProfile2.blockEn || null;
       if (block) plan = { ...plan, scenes: plan.scenes.map((sc) => ({ ...sc, prompt: `${block}. ${sc.prompt}` })) };
       plan.character = { id: ch.id, name: ch.name, refUrl: ch.ref_url || null, block };
     }
@@ -737,6 +744,40 @@ app.get('/api/longform/options', async (c) => {
 
 // One fixed description block per character, composed once and injected verbatim into every scene
 // prompt. Paraphrasing it per scene is exactly what makes a character drift between shots.
+// Arabic input is what she will actually type, but the provider renders Arabic in a prompt as
+// garbled letters. So the block is translated once, at save time, through the free text endpoint —
+// one request per character, not per scene. Failure is not fatal: the block is stored untranslated
+// and the API says so.
+async function translateCharacterBlock(text) {
+  if (!/[\u0600-\u06FF]/.test(text)) return text;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const res = await fetch('https://text.pollinations.ai/openai', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: 'openai',
+        messages: [
+          { role: 'system', content: 'Translate the user text to English for an image prompt. Reply with the translation only, no quotes, no explanation.' },
+          { role: 'user', content: text },
+        ],
+        max_tokens: 300,
+      }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const body = await res.json();
+    const out = body?.choices?.[0]?.message?.content;
+    if (!out || /[\u0600-\u06FF]/.test(out)) return null;
+    return String(out).trim().replace(/^["']|["']$/g, '');
+  } catch {
+    clearTimeout(timer);
+    return null;
+  }
+}
+
 function characterBlock(profile) {
   const parts = [];
   if (profile.name) parts.push(profile.name);
@@ -758,7 +799,10 @@ app.get('/api/characters', async (c) => {
   return json(c, {
     characters: rows.map((r) => ({
       id: r.id, name: r.name, profile: JSON.parse(r.profile || '{}'), refUrl: r.ref_url || null,
-      block: characterBlock(JSON.parse(r.profile || '{}')), createdAt: r.created_at,
+      block: (() => { const p = JSON.parse(r.profile || '{}'); return p.blockEn || null; })(),
+      blockAr: (() => { const p = JSON.parse(r.profile || '{}'); return p.blockEn ? null : characterBlock(p); })(),
+      needsTranslation: (() => { const p = JSON.parse(r.profile || '{}'); return !p.blockEn && /[\u0600-\u06FF]/.test(characterBlock(p)); })(),
+      createdAt: r.created_at,
     })),
   });
 });
@@ -784,11 +828,35 @@ app.post('/api/characters', async (c) => {
     const asset = await get(c.env, 'SELECT * FROM assets WHERE id = ? AND user_id = ?', [String(body.refAssetId), user.id]);
     if (asset) refUrl = asset.url;
   }
+  const blockAr = characterBlock(profile);
+  const translated = await translateCharacterBlock(blockAr);
+  if (translated) profile.blockEn = translated;
+  // Untranslated Arabic must not reach a prompt: the provider turns it into garbled letters.
+  profile.needsTranslation = !translated && /[\u0600-\u06FF]/.test(blockAr);
   const id = newId('chr_');
   await run(c.env, 'INSERT INTO characters (id, user_id, name, profile, ref_url, created_at) VALUES (?,?,?,?,?,?)', [
     id, user.id, profile.name, JSON.stringify(profile), refUrl, nowIso(),
   ]);
-  return json(c, { character: { id, name: profile.name, profile, refUrl, block: characterBlock(profile) } });
+  return json(c, {
+    character: { id, name: profile.name, profile, refUrl, block: profile.blockEn || null, blockAr, translated: !!profile.blockEn, needsTranslation: !!profile.needsTranslation },
+  });
+});
+
+app.post('/api/characters/:id/translate', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  const row = await get(c.env, 'SELECT * FROM characters WHERE id = ? AND user_id = ?', [c.req.param('id'), user.id]);
+  if (!row) return err(c, 404, 'NOT_FOUND', 'Character not found.');
+  const profile = JSON.parse(row.profile || '{}');
+  const blockAr = characterBlock(profile);
+  const translated = await translateCharacterBlock(blockAr);
+  if (!translated) {
+    return err(c, 429, 'TRANSLATION_BUSY', 'The free translation service allows one request every 45 seconds per network. Try again in a minute.');
+  }
+  profile.blockEn = translated;
+  profile.needsTranslation = false;
+  await run(c.env, 'UPDATE characters SET profile = ? WHERE id = ?', [JSON.stringify(profile), row.id]);
+  return json(c, { character: { id: row.id, name: row.name, block: translated, translated: true } });
 });
 
 app.delete('/api/characters/:id', async (c) => {

@@ -1,10 +1,10 @@
-import { api } from '../api.js?v=my2j2him';
-import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my2j2him';
-import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my2j2him';
-import { generateInBrowser } from '../browser-gen.js?v=my2j2him';
-import { t, localized } from '../i18n.js?v=my2j2him';
-import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my2j2him';
-import { state, navigate, refreshMe } from '../app.js?v=my2j2him';
+import { api } from '../api.js?v=my365w5l';
+import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my365w5l';
+import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my365w5l';
+import { generateInBrowser } from '../browser-gen.js?v=my365w5l';
+import { t, localized } from '../i18n.js?v=my365w5l';
+import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my365w5l';
+import { state, navigate, refreshMe } from '../app.js?v=my365w5l';
 
 // Bundled CC0 music. The free serverless host cannot render music (no ffmpeg), so the app ships
 // a small library of public-domain tracks and mixes the chosen one in the browser export.
@@ -381,7 +381,15 @@ export async function renderStudio(ctx) {
         <div class="field"><label class="label">${esc(t('studio.exportRes'))}</label>
           <select class="select" id="export-res">
             <option value="720p">720p</option><option value="1080p">1080p</option><option value="4k">4K</option>
-          </select></div>
+          </select>
+        <div class="field"><label class="label">${esc(localized({ ar: 'مؤثرات على الصورة', en: 'Picture effects' }))}</label>
+          <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center">
+            <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="fx-vignette" /> ${esc(localized({ ar: 'فينييت', en: 'Vignette' }))}</label>
+            <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="fx-grain" /> ${esc(localized({ ar: 'حبيبات فيلم', en: 'Film grain' }))}</label>
+          </div>
+          <label class="label" style="margin-top:8px">${esc(localized({ ar: 'اهتزاز الكاميرا', en: 'Camera shake' }))}</label>
+          <input class="input" id="fx-shake" type="range" min="0" max="1" step="0.1" value="0" />
+          <span class="hint">${esc(localized({ ar: 'المؤثرات دي بتتحسب على كل فريم بيتشفر، مش فلتر على العرض بس.', en: 'These are computed on every encoded frame, not a filter on the preview.' }))}</span></div></div>
         <label style="display:flex;gap:8px;align-items:center;font-size:13px">
           <input type="checkbox" id="burn-subs" checked /> ${esc(t('studio.burnSubs'))}
         </label>
@@ -573,7 +581,7 @@ export async function renderStudio(ctx) {
               prompt: sc.prompt || sc.text,
               seconds: Math.min(8, Number(sc.duration) || 4),
               aspect: project.aspect,
-              imageUrl: sc.imageUrl || null,
+              imageUrl: sc.imageUrl || project.settings?.characterRefUrl || null,
             });
             await api.post(`/api/projects/${project.id}/scenes/${sc.id}/attach`, {
               b64: clip.b64, mime: 'video/mp4', duration: Math.min(8, Number(sc.duration) || 4),
@@ -792,7 +800,7 @@ export async function renderStudio(ctx) {
             prompt: s2.prompt || s2.text || '',
             seconds: Math.min(8, Number(s2.duration) || 2),
             aspect: project.aspect,
-            imageUrl: s2.imageUrl || null,
+            imageUrl: s2.imageUrl || project.settings?.characterRefUrl || null,
             onProgress: (p) => { browserGenBtn.textContent = `${localized({ ar: 'بيولّد', en: 'Generating' })} ${p}%`; },
           });
           browserGenBtn.textContent = localized({ ar: 'بيحفظ', en: 'Saving' });
@@ -984,7 +992,12 @@ export async function renderStudio(ctx) {
           if (webcodecsSupported()) {
             try {
               const dims = exportDims(project?.aspect, document.getElementById('export-res')?.value || '720p');
-              result = await exportProjectMp4(scenes, { width: dims.width, height: dims.height, fps: 30, audio: audioOpts, onProgress });
+              const effects = {
+                vignette: !!document.getElementById('fx-vignette')?.checked,
+                grain: document.getElementById('fx-grain')?.checked ? 0.5 : 0,
+                shake: Number(document.getElementById('fx-shake')?.value || 0),
+              };
+              result = await exportProjectMp4(scenes, { width: dims.width, height: dims.height, fps: 30, audio: audioOpts, effects, onProgress });
             } catch (err) {
               result = null;
             }
