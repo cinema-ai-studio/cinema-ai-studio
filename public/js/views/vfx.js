@@ -53,13 +53,19 @@ export async function renderVfx(ctx) {
             </label>
             <label style="display:flex;gap:6px;align-items:center;font-size:12.5px;flex:1">
               ${esc(L('الحساسية', 'Tolerance'))}
-              <input type="range" id="vfx-chroma-tol" min="0.08" max="0.5" step="0.02" value="0.22" style="flex:1" />
+              <input type="range" id="vfx-chroma-tol" min="0.08" max="0.22" step="0.01" value="0.22" style="flex:1" />
             </label>
           </div>
           <label style="display:flex;gap:8px;align-items:center">
             <input type="checkbox" id="vfx-flare" />
             ${esc(L('لينس فلير (انعكاس ضوء العدسة)', 'Lens flare'))}
           </label>
+          <p class="muted" id="vfx-chroma-note" style="font-size:12px;margin:0;display:none">
+            ${esc(L(
+              'لو حسّيتي إن حرف الشخص اتأكل، قلّلي الحساسية شوية. الإعداد الافتراضي بيشيل الأخضر كله وبياخد حوالي 5% من حرف الشخص.',
+              'If the subject looks eaten at the edges, lower the tolerance a little. The default removes the green completely and shaves about 5% of the subject\'s edge.',
+            ))}
+          </p>
           <label style="display:flex;gap:8px;align-items:center">
             <input type="checkbox" id="vfx-shake-on" />
             ${esc(L('اهتزاز كاميرا', 'Camera shake'))}
@@ -116,8 +122,10 @@ export async function renderVfx(ctx) {
   let audioUrl = null;
   const chromaToggle = view.querySelector('#vfx-chroma');
   const chromaRow = view.querySelector('#vfx-chroma-row');
+  const chromaNote = view.querySelector('#vfx-chroma-note');
   chromaToggle.onchange = () => {
     chromaRow.style.display = chromaToggle.checked ? 'flex' : 'none';
+    chromaNote.style.display = chromaToggle.checked ? 'block' : 'none';
   };
   view.querySelector('#vfx-bg').onchange = (e) => {
     const file = e.target.files && e.target.files[0];

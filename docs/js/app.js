@@ -1,13 +1,13 @@
-import { api, ApiError } from './api.js?v=my377gnr';
-import { setLocale, t, getLocale } from './i18n.js?v=my377gnr';
-import { icons, esc, initials, toast } from './ui.js?v=my377gnr';
-import { renderAuth } from './views/auth.js?v=my377gnr';
-import { renderDashboard } from './views/dashboard.js?v=my377gnr';
-import { renderStudio } from './views/studio.js?v=my377gnr';
-import { renderTemplates } from './views/templates.js?v=my377gnr';
-import { renderSettings } from './views/settings.js?v=my377gnr';
-import { renderPlans } from './views/plans.js?v=my377gnr';
-import { renderVfx } from './views/vfx.js?v=my377gnr';
+import { api, ApiError } from './api.js?v=my37j69w';
+import { setLocale, t, getLocale } from './i18n.js?v=my37j69w';
+import { icons, esc, initials, toast } from './ui.js?v=my37j69w';
+import { renderAuth } from './views/auth.js?v=my37j69w';
+import { renderDashboard } from './views/dashboard.js?v=my37j69w';
+import { renderStudio } from './views/studio.js?v=my37j69w';
+import { renderTemplates } from './views/templates.js?v=my37j69w';
+import { renderSettings } from './views/settings.js?v=my37j69w';
+import { renderPlans } from './views/plans.js?v=my37j69w';
+import { renderVfx } from './views/vfx.js?v=my37j69w';
 
 export const state = {
   me: null,
