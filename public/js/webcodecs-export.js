@@ -147,18 +147,27 @@ export async function exportProjectMp4(scenes, opts = {}) {
   const shakeAmount = Math.max(0, Math.min(1, Number(fx.shake) || 0));
   const grainAmount = Math.max(0, Math.min(1, Number(fx.grain) || 0));
   const vignette = !!fx.vignette;
-  let noiseCanvas = null;
+  let noiseTiles = null;
   if (grainAmount > 0) {
-    noiseCanvas = document.createElement('canvas');
-    noiseCanvas.width = 160;
-    noiseCanvas.height = 90;
-    const nctx = noiseCanvas.getContext('2d');
-    const img = nctx.createImageData(noiseCanvas.width, noiseCanvas.height);
-    for (let i = 0; i < img.data.length; i += 4) {
-      const v = 128 + (Math.random() * 255 - 127);
-      img.data[i] = v; img.data[i + 1] = v; img.data[i + 2] = v; img.data[i + 3] = 255;
+    // Three tiles, re-offset every frame: real grain changes from frame to frame. A single
+    // frozen pattern looks like a dirty window and the encoder simply averages it away.
+    noiseTiles = [];
+    for (let t = 0; t < 3; t += 1) {
+      const nc = document.createElement('canvas');
+      nc.width = 256;
+      nc.height = 256;
+      const nctx = nc.getContext('2d');
+      const img = nctx.createImageData(256, 256);
+      for (let i = 0; i < img.data.length; i += 4) {
+        const v = 128 + (Math.random() * 255 - 127);
+        img.data[i] = v;
+        img.data[i + 1] = v;
+        img.data[i + 2] = v;
+        img.data[i + 3] = 255;
+      }
+      nctx.putImageData(img, 0, 0);
+      noiseTiles.push(nc);
     }
-    nctx.putImageData(img, 0, 0);
   }
   const shakeAt = (frameNo) => {
     if (!shakeAmount) return { x: 0, y: 0 };
@@ -178,13 +187,14 @@ export async function exportProjectMp4(scenes, opts = {}) {
       ctx2d.fillRect(0, 0, width, height);
       ctx2d.restore();
     }
-    if (noiseCanvas && grainAmount > 0) {
+    if (noiseTiles && grainAmount > 0) {
+      const tile = noiseTiles[frameNo % noiseTiles.length];
       ctx2d.save();
-      ctx2d.globalAlpha = grainAmount * 0.18;
+      ctx2d.globalAlpha = Math.min(0.75, grainAmount * 0.55);
       ctx2d.globalCompositeOperation = 'overlay';
-      const pattern = ctx2d.createPattern(noiseCanvas, 'repeat');
-      ctx2d.fillStyle = pattern;
-      ctx2d.fillRect(0, 0, width, height);
+      ctx2d.fillStyle = ctx2d.createPattern(tile, 'repeat');
+      ctx2d.translate(-Math.floor(Math.random() * 256), -Math.floor(Math.random() * 256));
+      ctx2d.fillRect(0, 0, width + 256, height + 256);
       ctx2d.restore();
     }
   };
