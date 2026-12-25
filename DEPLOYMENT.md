@@ -247,3 +247,10 @@ account until verification succeeds. Options for the next run, in order:
 - From 21:14 the free Space refused every request: `event: error` with `data: null`, on **both** `/text_to_video` and `/image_to_video`, from the app, from a direct anonymous call, and with the account token. Its API signature was unchanged (13 parameters) and it still reported RUNNING, so this is the provider's ZeroGPU capacity, not our request shape.
 - No film could be generated tonight. Projects waiting: `prj_e9da5a63-0e93-433b-b2cb-5209c9c432ef` (6 planned TikTok scenes, demo2@cinema.test) and `prj_515edcd5-358f-4b48-87e9-d37c38227001` (4-shot ad, same account).
 - Retry scheduled 06:30 EET with a 45-minute window. If it is still refusing then, the provider was down overnight — do not keep retrying on a short timer.
+
+## Why generation stopped, and the fix (25 Dec, 07:05 EET)
+
+- **Cause:** ZeroGPU quota follows the caller's network. The identical `/gradio_api/call/text_to_video` request fails from the Supabase function and from the sandbox (`event: error`), but succeeds from a browser — including from the app's own origin, so CORS is fine. It fails with a **valid** token too (`whoami-v2` returns 200 for `cinema-ai-studio-2026`), so it is the shared serverless egress, not the token and not our request shape.
+- **Fix:** generation runs in the browser. `public/js/browser-gen.js` submits, polls, downloads the clip and returns base64; the studio's "توليد من المتصفح" button posts it to `POST /api/projects/:id/scenes/:sceneId/attach`, which stores it in `media`, marks the scene ready and charges the same credits as a server job.
+- **Verified:** three scenes of `prj_e9da5a63…` generated this way; the film exported through the real button is 720x1280, H.264 + Opus, 12.02 s, 6,276,245 bytes, music at -32.3 dB mean. The fourth scene was refused when the browser network's own quota ran out — the app said so.
+- Server-side generation stays in the code for a token/paid provider that does not share this quota, but on the free Space it will keep failing from the function's egress. Do not "fix" it by retrying harder.
