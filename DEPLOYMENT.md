@@ -263,6 +263,8 @@ account until verification succeeds. Options for the next run, in order:
   (a single frozen pattern was averaged away by the encoder).
 - VFX lab at #/vfx (public/js/views/vfx.js): upload a clip, apply vignette / grain / motion blur /
   shake / slow motion, download a real MP4. Verified live: 512x704 4.0 s clip in, 8.07 s 5.8 MB out.
-- Open next: pixel-measure the VFX output itself (vignette + motion blur); add an audio track to the
-  VFX output; chroma key, background replacement, lens flare; explosions/fire/smoke/rain only with
-  real CC0 overlays. Output currently has no sound and processing is slow (~2.5 min for 8 s at 512x704).
+- Order from main (25 Dec, 18:12): 1) pixel-measure the VFX output file itself (scripts/vfx-check.js has
+  the corrected measurement, paste it into execute-js on #/vfx after processing); 2) chroma key and
+  background replacement, together with adding her own audio track back to the VFX output (a silent
+  result is the first complaint); 3) lens flare; explosions/fire/smoke/rain only with real CC0 overlays.
+  Output currently has no sound and processing is slow (~2.5 min for 8 s at 512x704).
