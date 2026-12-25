@@ -9,7 +9,7 @@
 // A scene without a real video URL is skipped; a track that will not load is reported, never
 // replaced with silence pretending to be it.
 
-import { Muxer, ArrayBufferTarget } from './vendor/mp4-muxer.js?v=my36rbrw';
+import { Muxer, ArrayBufferTarget } from './vendor/mp4-muxer.js?v=my373c7i';
 
 const VIDEO_CODECS = ['avc1.42E01E', 'avc1.4D401F', 'avc1.640028'];
 const AUDIO_CODECS = ['opus'];
@@ -33,6 +33,45 @@ function loadVideo(url) {
     video.onloadeddata = () => resolve(video);
     video.onerror = () => reject(new Error('video-load-failed'));
   });
+}
+
+function loadImage(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('image-load-failed'));
+    img.src = url;
+  });
+}
+
+function hexToRgb(hex) {
+  const clean = String(hex || '').replace('#', '').trim();
+  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+  const n = parseInt(full, 16);
+  if (!Number.isFinite(n)) return [0, 255, 0];
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+// Real chroma key: every pixel of the drawn frame is compared with the key colour in RGB space.
+// Pixels inside the tolerance become transparent, the softness band fades them out, and everything
+// else keeps its alpha. Nothing here guesses at the subject.
+function applyChromaKey(ctx, width, height, opts) {
+  const img = ctx.getImageData(0, 0, width, height);
+  const d = img.data;
+  const [tr, tg, tb] = hexToRgb(opts.color);
+  const maxDist = 441.7;
+  const tol = Math.max(0, Number(opts.tolerance) || 0.22) * maxDist;
+  const soft = Math.max(1, (Number(opts.softness) || 0.12) * maxDist);
+  for (let i = 0; i < d.length; i += 4) {
+    const dr = d[i] - tr;
+    const dg = d[i + 1] - tg;
+    const db = d[i + 2] - tb;
+    const dist = Math.sqrt(dr * dr + dg * dg + db * db);
+    if (dist <= tol) d[i + 3] = 0;
+    else if (dist < tol + soft) d[i + 3] = Math.round(255 * ((dist - tol) / soft));
+  }
+  ctx.putImageData(img, 0, 0);
 }
 
 function seekTo(video, time) {
@@ -180,6 +219,43 @@ export async function exportProjectMp4(scenes, opts = {}) {
       noiseTiles.push(nc);
     }
   }
+  // Chroma key + background replacement: the keyed subject is drawn over the replacement image.
+  const chroma = fx.chroma && fx.chroma.color
+    ? {
+      color: fx.chroma.color,
+      tolerance: Number(fx.chroma.tolerance) || 0.22,
+      softness: Number(fx.chroma.softness) || 0.12,
+    }
+    : null;
+  const backgroundUrl = fx.backgroundUrl || null;
+  let keyCanvas = null;
+  let keyCtx = null;
+  let backgroundEl = null;
+  if (chroma) {
+    keyCanvas = document.createElement('canvas');
+    keyCanvas.width = width;
+    keyCanvas.height = height;
+    keyCtx = keyCanvas.getContext('2d', { willReadFrequently: true });
+  }
+  if (backgroundUrl) {
+    try {
+      const looksLikeVideo = /\.(mp4|webm|mov|m4v|ogv)(\?|$)/i.test(backgroundUrl);
+      backgroundEl = looksLikeVideo ? await loadVideo(backgroundUrl) : await loadImage(backgroundUrl);
+    } catch {
+      backgroundEl = null;
+      onProgress({ phase: 'background-failed' });
+    }
+  }
+  const drawBackgroundCover = () => {
+    if (!backgroundEl) return;
+    const bw = backgroundEl.videoWidth || backgroundEl.naturalWidth || width;
+    const bh = backgroundEl.videoHeight || backgroundEl.naturalHeight || height;
+    const scale = Math.max(width / bw, height / bh);
+    const dw = bw * scale;
+    const dh = bh * scale;
+    ctx2d.drawImage(backgroundEl, (width - dw) / 2, (height - dh) / 2, dw, dh);
+  };
+
   const shakeAt = (frameNo) => {
     if (!shakeAmount) return { x: 0, y: 0 };
     const t = frameNo / 3;
@@ -217,6 +293,21 @@ export async function exportProjectMp4(scenes, opts = {}) {
     const dw = vw * scale;
     const dh = vh * scale;
     const off = shakeAt(frameNo);
+    if (chroma && keyCtx) {
+      // Key the drawn frame on its own canvas, then composite it over the replacement background.
+      keyCtx.clearRect(0, 0, width, height);
+      keyCtx.filter = scene.gradeFilter && scene.gradeFilter !== 'none' ? scene.gradeFilter : 'none';
+      keyCtx.drawImage(video, (width - dw) / 2, (height - dh) / 2, dw, dh);
+      keyCtx.filter = 'none';
+      applyChromaKey(keyCtx, width, height, chroma);
+      drawBackgroundCover();
+      ctx2d.save();
+      ctx2d.globalAlpha = alpha;
+      ctx2d.translate(off.x, off.y);
+      ctx2d.drawImage(keyCanvas, 0, 0);
+      ctx2d.restore();
+      return;
+    }
     ctx2d.save();
     ctx2d.globalAlpha = alpha;
     ctx2d.translate(off.x, off.y);

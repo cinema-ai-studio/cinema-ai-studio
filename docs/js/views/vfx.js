@@ -2,9 +2,9 @@
 // Nothing is uploaded to a server, and nothing here is a preview filter: the effects are baked
 // into the frames that get encoded, and the file she downloads is the processed one.
 
-import { esc } from '../ui.js?v=my36rbrw';
-import { getLocale } from '../i18n.js?v=my36rbrw';
-import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my36rbrw';
+import { esc } from '../ui.js?v=my373c7i';
+import { getLocale } from '../i18n.js?v=my373c7i';
+import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my373c7i';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
@@ -43,10 +43,32 @@ export async function renderVfx(ctx) {
             ${esc(L('موشن بلور', 'Motion blur'))}
           </label>
           <label style="display:flex;gap:8px;align-items:center">
+            <input type="checkbox" id="vfx-chroma" />
+            ${esc(L('شيل الخلفية الخضراء (كرومات)', 'Green screen removal (chroma key)'))}
+          </label>
+          <div id="vfx-chroma-row" style="display:none;gap:8px;align-items:center">
+            <label style="display:flex;gap:6px;align-items:center;font-size:12.5px">
+              ${esc(L('لون الخلفية', 'Key colour'))}
+              <input type="color" id="vfx-chroma-color" value="#00b140" />
+            </label>
+            <label style="display:flex;gap:6px;align-items:center;font-size:12.5px;flex:1">
+              ${esc(L('الحساسية', 'Tolerance'))}
+              <input type="range" id="vfx-chroma-tol" min="0.08" max="0.5" step="0.02" value="0.22" style="flex:1" />
+            </label>
+          </div>
+          <label style="display:flex;gap:8px;align-items:center">
             <input type="checkbox" id="vfx-shake-on" />
             ${esc(L('اهتزاز كاميرا', 'Camera shake'))}
           </label>
           <input class="input" id="vfx-shake" type="range" min="0" max="1" step="0.1" value="0.4" />
+          <div class="stack" style="gap:6px">
+            <span style="font-size:12.5px">${esc(L('خلفية بديلة (صورة أو فيديو)', 'Replacement background (image or video)'))}</span>
+            <input class="input" id="vfx-bg" type="file" accept="image/*,video/*" />
+          </div>
+          <div class="stack" style="gap:6px">
+            <span style="font-size:12.5px">${esc(L('صوت للمقطع (اختياري)', 'Audio track (optional)'))}</span>
+            <input class="input" id="vfx-audio" type="file" accept="audio/*" />
+          </div>
           <label style="display:flex;gap:8px;align-items:center;justify-content:space-between">
             <span>${esc(L('سرعة المقطع', 'Clip speed'))}</span>
             <select class="input" id="vfx-speed" style="max-width:160px">
@@ -58,8 +80,8 @@ export async function renderVfx(ctx) {
           </label>
           <p class="muted" style="font-size:12px;margin:0">
             ${esc(L(
-              'المؤثرات بتتحسب على كل فريم بيتشفر، مش فلتر على العرض بس. الملف الناتج من غير صوت لحد ما نضيف مسار الصوت.',
-              'The effects are computed on every encoded frame, not a preview filter. The output has no sound until the audio track is added.',
+              'المؤثرات بتتحسب على كل فريم بيتشفر، مش فلتر على العرض بس. لو حطيتي ملف صوت، بيتمسك على الملف الناتج.',
+              'The effects are computed on every encoded frame, not a preview filter. If you add an audio file, it is muxed into the output.',
             ))}
           </p>
           <button class="btn primary" id="vfx-run">${esc(L('عالجي المقطع', 'Process clip'))}</button>
@@ -86,6 +108,25 @@ export async function renderVfx(ctx) {
   const downloadBtn = view.querySelector('#vfx-download');
 
   let current = null; // { url, name, duration, width, height }
+  let backgroundUrl = null;
+  let audioUrl = null;
+  const chromaToggle = view.querySelector('#vfx-chroma');
+  const chromaRow = view.querySelector('#vfx-chroma-row');
+  chromaToggle.onchange = () => {
+    chromaRow.style.display = chromaToggle.checked ? 'flex' : 'none';
+  };
+  view.querySelector('#vfx-bg').onchange = (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    if (backgroundUrl) URL.revokeObjectURL(backgroundUrl);
+    backgroundUrl = URL.createObjectURL(file);
+  };
+  view.querySelector('#vfx-audio').onchange = (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    if (audioUrl) URL.revokeObjectURL(audioUrl);
+    audioUrl = URL.createObjectURL(file);
+  };
   let result = null;
 
   fileInput.onchange = async () => {
@@ -136,6 +177,14 @@ export async function renderVfx(ctx) {
         ? Number(view.querySelector('#vfx-shake').value) || 0
         : 0,
     };
+    if (chromaToggle.checked) {
+      effects.chroma = {
+        color: view.querySelector('#vfx-chroma-color').value || '#00b140',
+        tolerance: Number(view.querySelector('#vfx-chroma-tol').value) || 0.22,
+        softness: 0.12,
+      };
+    }
+    if (backgroundUrl) effects.backgroundUrl = backgroundUrl;
     // Keep the long side at 1280 so the browser can encode a phone clip in reasonable time.
     const longSide = Math.max(current.width, current.height);
     const scale = Math.min(1, 1280 / longSide);
@@ -152,6 +201,7 @@ export async function renderVfx(ctx) {
           height,
           fps: 30,
           effects,
+          audio: audioUrl ? { tracks: [{ url: audioUrl, start: 0, volume: 1, loop: false }] } : undefined,
           onProgress: (p) => {
             const pct = p && typeof p.percent === 'number' ? p.percent : 0;
             progress.textContent = `${L('جاري المعالجة…', 'Processing…')} ${pct}%`;
@@ -179,5 +229,7 @@ export async function renderVfx(ctx) {
 
   return () => {
     if (current) URL.revokeObjectURL(current.url);
+    if (backgroundUrl) URL.revokeObjectURL(backgroundUrl);
+    if (audioUrl) URL.revokeObjectURL(audioUrl);
   };
 }
