@@ -254,3 +254,15 @@ account until verification succeeds. Options for the next run, in order:
 - **Fix:** generation runs in the browser. `public/js/browser-gen.js` submits, polls, downloads the clip and returns base64; the studio's "توليد من المتصفح" button posts it to `POST /api/projects/:id/scenes/:sceneId/attach`, which stores it in `media`, marks the scene ready and charges the same credits as a server job.
 - **Verified:** three scenes of `prj_e9da5a63…` generated this way; the film exported through the real button is 720x1280, H.264 + Opus, 12.02 s, 6,276,245 bytes, music at -32.3 dB mean. The fourth scene was refused when the browser network's own quota ran out — the app said so.
 - Server-side generation stays in the code for a token/paid provider that does not share this quota, but on the free Space it will keep failing from the function's egress. Do not "fix" it by retrying harder.
+
+## VFX work (25 Dec, evening)
+
+- Studio export picture effects (vignette, film grain, camera shake) live; measured on real exports:
+  vignette corners 140.7 -> 109.4 with centre unchanged; grain high-frequency detail 0.03 -> 0.45,
+  file 13,658,246 -> 19,088,784 bytes. Grain was rebuilt as three noise tiles re-offset per frame
+  (a single frozen pattern was averaged away by the encoder).
+- VFX lab at #/vfx (public/js/views/vfx.js): upload a clip, apply vignette / grain / motion blur /
+  shake / slow motion, download a real MP4. Verified live: 512x704 4.0 s clip in, 8.07 s 5.8 MB out.
+- Open next: pixel-measure the VFX output itself (vignette + motion blur); add an audio track to the
+  VFX output; chroma key, background replacement, lens flare; explosions/fire/smoke/rain only with
+  real CC0 overlays. Output currently has no sound and processing is slow (~2.5 min for 8 s at 512x704).
