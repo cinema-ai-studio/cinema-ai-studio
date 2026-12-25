@@ -145,7 +145,7 @@ export async function renderVfx(ctx) {
     runBtn.disabled = true;
     progress.textContent = L('جاري المعالجة…', 'Processing…');
     try {
-      const blob = await exportProjectMp4(
+      const res = await exportProjectMp4(
         [{ videoUrl: current.url, duration: current.duration, speed }],
         {
           width,
@@ -158,11 +158,11 @@ export async function renderVfx(ctx) {
           },
         },
       );
-      result = blob;
+      result = res.blob;
       if (preview.src) URL.revokeObjectURL(preview.src);
-      preview.src = URL.createObjectURL(blob);
+      preview.src = URL.createObjectURL(res.blob);
       outCard.style.display = '';
-      outMeta.textContent = `${width}×${height} · ${(blob.size / 1048576).toFixed(1)} MB · ${L('مدة الملف', 'duration')} ${(current.duration / speed).toFixed(1)}${L(' ثانية', 's')}`;
+      outMeta.textContent = `${width}×${height} · ${(res.blob.size / 1048576).toFixed(1)} MB · ${L('مدة الملف', 'duration')} ${res.durationSeconds}${L(' ثانية', 's')}`;
       progress.textContent = L('خلص. الملف جاهز تحت.', 'Done. The file is ready below.');
     } catch (err) {
       progress.textContent = `${L('فشلت المعالجة', 'Processing failed')}: ${err && err.message ? err.message : err}`;

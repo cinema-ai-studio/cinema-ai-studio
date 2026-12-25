@@ -2,9 +2,9 @@
 // Nothing is uploaded to a server, and nothing here is a preview filter: the effects are baked
 // into the frames that get encoded, and the file she downloads is the processed one.
 
-import { esc } from '../ui.js?v=my36o3f8';
-import { getLocale } from '../i18n.js?v=my36o3f8';
-import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my36o3f8';
+import { esc } from '../ui.js?v=my36rbrw';
+import { getLocale } from '../i18n.js?v=my36rbrw';
+import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my36rbrw';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
@@ -145,7 +145,7 @@ export async function renderVfx(ctx) {
     runBtn.disabled = true;
     progress.textContent = L('جاري المعالجة…', 'Processing…');
     try {
-      const blob = await exportProjectMp4(
+      const res = await exportProjectMp4(
         [{ videoUrl: current.url, duration: current.duration, speed }],
         {
           width,
@@ -158,11 +158,11 @@ export async function renderVfx(ctx) {
           },
         },
       );
-      result = blob;
+      result = res.blob;
       if (preview.src) URL.revokeObjectURL(preview.src);
-      preview.src = URL.createObjectURL(blob);
+      preview.src = URL.createObjectURL(res.blob);
       outCard.style.display = '';
-      outMeta.textContent = `${width}×${height} · ${(blob.size / 1048576).toFixed(1)} MB · ${L('مدة الملف', 'duration')} ${(current.duration / speed).toFixed(1)}${L(' ثانية', 's')}`;
+      outMeta.textContent = `${width}×${height} · ${(res.blob.size / 1048576).toFixed(1)} MB · ${L('مدة الملف', 'duration')} ${res.durationSeconds}${L(' ثانية', 's')}`;
       progress.textContent = L('خلص. الملف جاهز تحت.', 'Done. The file is ready below.');
     } catch (err) {
       progress.textContent = `${L('فشلت المعالجة', 'Processing failed')}: ${err && err.message ? err.message : err}`;
