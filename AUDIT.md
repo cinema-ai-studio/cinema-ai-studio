@@ -149,3 +149,17 @@ now (Hugging Face Space returns no video), and the app charges nothing for it.
 Opening the dubbing studio inside a project always filled the script box with the same example lines
 about Instagram marketing, whatever project was open. Fixed: the box now loads that project's own
 scenes (speaker + text), and only falls back to the sample when there is no project in the route.
+
+## 11. Buttons — batch 3 (shorts, settings)
+
+| Page | Button | Steps | Result | Pass |
+| --- | --- | --- | --- | --- |
+| #/shorts | upload 96 s file | uploaded `public/test/long-test.mp4` (4,407,686 bytes) | 3 candidate moments detected with scores 0.548 / 0.529 / 0.541, each with a start-end range, a "cut" button and a thumbnail download | pass |
+| #/shorts | قصّي الشورت (first moment) | click | produced a real MP4: **720×1280, 20.02 s, 6,260,054 bytes**, decoded audio RMS **−24.8 dB**, frame mean luminance 117.5 | pass |
+| #/shorts | نزّلي الصورة المصغّرة | rendered | three JPEG thumbnails (`thumbnail-13.jpg`, `-38`, `-62`) as data URLs | pass |
+| #/settings | حفظ (provider) | typed a space id, click | "تم حفظ الإعدادات", config stored with status `unverified` | pass |
+| #/settings | اختبار الاتصال | click | status `unverified` → `connected`, no error | pass |
+| #/settings | فصل | click + confirm in the modal | config removed, provider list empty afterwards | pass |
+
+Note: the disconnect button opens a confirmation modal; the first click alone does nothing, which is
+correct behaviour and was confirmed by completing the modal.
