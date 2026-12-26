@@ -503,16 +503,36 @@ app.get('/media/:id', async (c) => {
   // Media is fetched cross-origin by the SPA (and by the browser export, which needs to read the
   // audio into a WebAudio graph), so the response carries the CORS headers itself rather than
   // relying on the middleware to merge them into a raw Response.
-  const cors = c.env.CORS_ORIGIN || '*';
-  return new Response(bytes, {
-    headers: {
-      'Content-Type': row.mime,
-      'Cache-Control': 'public, max-age=3600',
-      'Access-Control-Allow-Origin': cors,
-      'Access-Control-Allow-Credentials': 'true',
-      'Accept-Ranges': 'bytes',
-    },
-  });
+  // Echo the caller's origin: a wildcard origin cannot be combined with credentialed requests, and the
+  // browser rejects that pair outright, which is what made media fail to load inside a canvas/video.
+  const cors = c.req.header('Origin') || c.env.CORS_ORIGIN || '*';
+  const headers = {
+    'Content-Type': row.mime,
+    'Cache-Control': 'public, max-age=3600',
+    'Access-Control-Allow-Origin': cors,
+    'Access-Control-Allow-Credentials': 'true',
+    'Access-Control-Expose-Headers': 'Content-Range, Content-Length, Accept-Ranges',
+    'Accept-Ranges': 'bytes',
+    Vary: 'Origin',
+  };
+  // Range support, so a video element can seek instead of refusing to play.
+  const range = c.req.header('Range');
+  if (range) {
+    const m = /bytes=(\d*)-(\d*)/.exec(range);
+    if (m) {
+      const total = bytes.length;
+      const start = m[1] ? parseInt(m[1], 10) : 0;
+      const end = m[2] ? Math.min(parseInt(m[2], 10), total - 1) : total - 1;
+      if (start <= end) {
+        const slice = bytes.slice(start, end + 1);
+        return new Response(slice, {
+          status: 206,
+          headers: { ...headers, 'Content-Range': `bytes ${start}-${end}/${total}`, 'Content-Length': String(slice.length) },
+        });
+      }
+    }
+  }
+  return new Response(bytes, { headers: { ...headers, 'Content-Length': String(bytes.length) } });
 });
 
 app.post('/api/upload', async (c) => {
