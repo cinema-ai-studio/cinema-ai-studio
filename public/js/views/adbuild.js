@@ -197,9 +197,14 @@ export async function renderAdBuild(ctx) {
         <video controls playsinline style="width:100%;max-width:340px;border-radius:12px;background:#000" src="${url}"></video>
         <div class="muted" style="font-size:12px;margin-top:6px">
           ${esc(L('أصوات في الملف', 'voices in the file'))}: ${Number(audio.voices) || 0} ·
-          ${esc(L('موسيقى', 'music'))}: ${audio.music ? L('أه', 'yes') : L('لأ', 'no')} ·
+          ${esc(L('موسيقى', 'music'))}: ${(Number(audio.tracks) || 0) > 0 ? L('أه', 'yes') : L('لأ', 'no')} ·
           ${esc(L('نصوص محروقة', 'burned text clips'))}: ${textClips.length} ·
           ${esc(L('لوجو', 'logo'))}: ${brand.logoUrl ? L('أه', 'yes') : L('لأ', 'no')}
+        </div>
+        <div class="muted" style="font-size:11.5px;margin-top:4px">
+          ${esc(L('مستوى الصوت من المخرج نفسه', 'Levels from the mix itself'))}:
+          ${esc(String((audio.overall && audio.overall.rmsDb) ?? '—'))} dB RMS ·
+          ${esc(L('أعلى قمة', 'peak'))} ${esc(String((audio.overall && audio.overall.peakDb) ?? '—'))} dB
         </div>`;
       const a = document.createElement('a');
       a.href = url;

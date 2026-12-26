@@ -1,19 +1,20 @@
-import { api, ApiError } from './api.js?v=my4w199p';
-import { setLocale, t, getLocale } from './i18n.js?v=my4w199p';
-import { icons, esc, initials, toast } from './ui.js?v=my4w199p';
-import { renderAuth } from './views/auth.js?v=my4w199p';
-import { renderDashboard } from './views/dashboard.js?v=my4w199p';
-import { renderStudio } from './views/studio.js?v=my4w199p';
-import { renderTemplates } from './views/templates.js?v=my4w199p';
-import { renderSettings } from './views/settings.js?v=my4w199p';
-import { renderPlans } from './views/plans.js?v=my4w199p';
-import { renderVfx } from './views/vfx.js?v=my4w199p';
-import { renderTimeline } from './views/timeline.js?v=my4w199p';
-import { renderDubbing } from './views/dubbing.js?v=my4w199p';
-import { renderSound } from './views/sound.js?v=my4w199p';
-import { renderShorts } from './views/shorts.js?v=my4w199p';
-import { renderAds } from './views/ads.js?v=my4w199p';
-import { renderAdBuild } from './views/adbuild.js?v=my4w199p';
+import { api, ApiError } from './api.js?v=my4wj21z';
+import { setLocale, t, getLocale } from './i18n.js?v=my4wj21z';
+import { icons, esc, initials, toast } from './ui.js?v=my4wj21z';
+import { renderAuth } from './views/auth.js?v=my4wj21z';
+import { renderDashboard } from './views/dashboard.js?v=my4wj21z';
+import { renderStudio } from './views/studio.js?v=my4wj21z';
+import { renderTemplates } from './views/templates.js?v=my4wj21z';
+import { renderSettings } from './views/settings.js?v=my4wj21z';
+import { renderPlans } from './views/plans.js?v=my4wj21z';
+import { renderVfx } from './views/vfx.js?v=my4wj21z';
+import { renderTimeline } from './views/timeline.js?v=my4wj21z';
+import { renderDubbing } from './views/dubbing.js?v=my4wj21z';
+import { renderSound } from './views/sound.js?v=my4wj21z';
+import { renderShorts } from './views/shorts.js?v=my4wj21z';
+import { renderAds } from './views/ads.js?v=my4wj21z';
+import { renderAdBuild } from './views/adbuild.js?v=my4wj21z';
+import { renderAdmin } from './views/admin.js?v=my4wj21z';
 
 export const state = {
   me: null,
@@ -75,6 +76,7 @@ const NAV = [
   { id: 'ads', icon: icons.studio || icons.templates, path: '/ads' },
   { id: 'settings', icon: icons.settings, path: '/settings' },
   { id: 'plans', icon: icons.plans, path: '/plans' },
+  { id: 'admin', icon: icons.settings, path: '/admin' },
 ];
 
 function shell(route, contentEl) {
@@ -232,6 +234,7 @@ async function render() {
     else if (route.name === 'shorts') await renderShorts(ctx);
     else if (route.name === 'ads') await renderAds(ctx);
     else if (route.name === 'adbuild') await renderAdBuild(ctx);
+    else if (route.name === 'admin') await renderAdmin(ctx);
     else if (route.name === 'studio') await renderStudio(ctx);
     else navigate('/dashboard');
   } catch (err) {

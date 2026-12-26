@@ -1162,6 +1162,200 @@ app.post('/api/plans/:id/upgrade', async (c) => {
     { missing: ['A payment provider key saved in settings'] });
 });
 
+// ---------------------------------------------------------------- admin
+
+// An admin is a column on the user row, not a name in the code. The first account to exist becomes the
+// admin once, so a fresh database has someone who can open the panel; every other promotion is explicit.
+async function ensureAdminColumn(env) {
+  try {
+    await run(env, 'ALTER TABLE users ADD COLUMN admin INTEGER NOT NULL DEFAULT 0', []);
+  } catch {
+    /* the column is already there */
+  }
+  try {
+    const row = await get(env, 'SELECT count(*) AS n FROM users WHERE admin = 1', []);
+    if (row && Number(row.n) === 0) {
+      const oldest = await get(env, 'SELECT id FROM users ORDER BY created_at ASC LIMIT 1', []);
+      if (oldest) await run(env, 'UPDATE users SET admin = 1 WHERE id = ?', [oldest.id]);
+    }
+  } catch {
+    /* nothing to bootstrap yet */
+  }
+}
+
+async function requireAdmin(c) {
+  const user = await requireUser(c);
+  if (!user) return null;
+  await ensureAdminColumn(c.env);
+  const row = await get(c.env, 'SELECT admin FROM users WHERE id = ?', [user.id]).catch(() => null);
+  if (!row || !Number(row.admin)) {
+    err(c, 403, 'FORBIDDEN', 'This page is for administrators.');
+    return null;
+  }
+  return user;
+}
+
+app.get('/api/admin/overview', async (c) => {
+  const user = await requireAdmin(c);
+  if (!user) return null;
+  const dbStart = Date.now();
+  const users = await get(c.env, 'SELECT count(*) AS n, sum(credits) AS credits FROM users', []).catch(() => ({ n: 0, credits: 0 }));
+  const projects = await get(c.env, 'SELECT count(*) AS n FROM projects', []).catch(() => ({ n: 0 }));
+  const jobsByStatus = await all(c.env, 'SELECT status, count(*) AS n FROM jobs GROUP BY status', []).catch(() => []);
+  const ledger = await get(c.env, "SELECT sum(CASE WHEN delta < 0 THEN -delta ELSE 0 END) AS spent, sum(CASE WHEN delta > 0 THEN delta ELSE 0 END) AS added FROM credit_ledger", []).catch(() => ({ spent: 0, added: 0 }));
+  const refunds = await get(c.env, "SELECT count(*) AS n, sum(delta) AS credits FROM credit_ledger WHERE reason LIKE 'refund%'", []).catch(() => ({ n: 0, credits: 0 }));
+  const providers = await all(c.env, 'SELECT provider, status, count(*) AS n FROM provider_configs GROUP BY provider, status', []).catch(() => []);
+  const perDay = await all(c.env, 'SELECT substr(created_at, 1, 10) AS day, count(*) AS jobs FROM jobs WHERE created_at >= ? GROUP BY substr(created_at, 1, 10) ORDER BY day ASC', [new Date(Date.now() - 7 * 86400000).toISOString()]).catch(() => []);
+  const recent = await all(c.env, 'SELECT id, user_id, type, status, credits_cost, created_at FROM jobs ORDER BY created_at DESC LIMIT 12', []).catch(() => []);
+  const dbMs = Date.now() - dbStart;
+  const statusCount = (name) => Number((jobsByStatus.find((r) => r.status === name) || {}).n || 0);
+  return json(c, {
+    admin: { email: user.email, name: user.name },
+    totals: {
+      users: Number(users.n) || 0,
+      creditsInAccounts: Number(users.credits) || 0,
+      projects: Number(projects.n) || 0,
+      jobs: jobsByStatus.reduce((acc, r) => acc + Number(r.n), 0),
+      succeeded: statusCount('succeeded'),
+      failed: statusCount('failed'),
+      queued: statusCount('queued'),
+      running: statusCount('running'),
+      creditsSpent: Number(ledger.spent) || 0,
+      creditsAdded: Number(ledger.added) || 0,
+      refunds: Number(refunds.n) || 0,
+      refundedCredits: Number(refunds.credits) || 0,
+    },
+    providers: providers.map((r) => ({ provider: r.provider, status: r.status, users: Number(r.n) })),
+    perDay: perDay.map((r) => ({ day: r.day, jobs: Number(r.jobs) })),
+    recentJobs: recent.map((r) => ({ id: r.id, userId: r.user_id, type: r.type, status: r.status, credits: Number(r.credits_cost), at: r.created_at })),
+    // Server monitoring: these are the numbers this runtime can actually measure. Anything the edge
+    // runtime does not expose (CPU, memory, host health) is absent rather than invented.
+    system: {
+      measuredAt: nowIso(),
+      dbRoundTripMs: dbMs,
+      runtime: 'cloudflare-workers (supabase edge)',
+      region: c.req.header('cf-ipcountry') || null,
+      uptime: 'not exposed by this runtime',
+    },
+  });
+});
+
+app.get('/api/admin/users', async (c) => {
+  const user = await requireAdmin(c);
+  if (!user) return null;
+  const q = String(c.req.query('q') || '').trim();
+  const limit = Math.min(100, Math.max(1, Number(c.req.query('limit')) || 50));
+  const rows = q
+    ? await all(c.env, 'SELECT id, email, name, plan, credits, admin, created_at FROM users WHERE email ILIKE ? OR name ILIKE ? ORDER BY created_at DESC LIMIT ?', [`%${q}%`, `%${q}%`, limit]).catch(() => [])
+    : await all(c.env, 'SELECT id, email, name, plan, credits, admin, created_at FROM users ORDER BY created_at DESC LIMIT ?', [limit]).catch(() => []);
+  const counts = await all(c.env, 'SELECT user_id, count(*) AS n FROM projects GROUP BY user_id', []).catch(() => []);
+  const byUser = new Map(counts.map((r) => [r.user_id, Number(r.n)]));
+  return json(c, {
+    users: rows.map((r) => ({
+      id: r.id, email: r.email, name: r.name, plan: r.plan, credits: Number(r.credits),
+      admin: !!Number(r.admin), projects: byUser.get(r.id) || 0, createdAt: r.created_at,
+    })),
+  });
+});
+
+app.post('/api/admin/users/:id/credits', async (c) => {
+  const user = await requireAdmin(c);
+  if (!user) return null;
+  const body = await c.req.json().catch(() => ({}));
+  const delta = Math.round(Number(body.delta));
+  if (!Number.isFinite(delta) || delta === 0) return err(c, 400, 'BAD_DELTA', 'Send a non-zero whole number of credits.');
+  const target = await get(c.env, 'SELECT id, credits FROM users WHERE id = ?', [c.req.param('id')]);
+  if (!target) return err(c, 404, 'NOT_FOUND', 'User not found.');
+  const reason = String(body.reason || (delta > 0 ? 'admin-grant' : 'admin-deduct')).slice(0, 60);
+  await run(c.env, 'UPDATE users SET credits = credits + ? WHERE id = ?', [delta, target.id]);
+  await run(c.env, 'INSERT INTO credit_ledger (id, user_id, delta, reason, job_id, created_at) VALUES (?,?,?,?,?,?)', [
+    newId('led_'), target.id, delta, `${reason} (by ${user.email})`, null, nowIso(),
+  ]);
+  return json(c, { ok: true, userId: target.id, credits: Number(target.credits) + delta, delta });
+});
+
+app.post('/api/admin/users/:id/plan', async (c) => {
+  const user = await requireAdmin(c);
+  if (!user) return null;
+  const body = await c.req.json().catch(() => ({}));
+  const plan = String(body.plan || '');
+  await ensurePlans(c.env);
+  const row = await get(c.env, 'SELECT * FROM plans WHERE id = ?', [plan]).catch(() => null);
+  if (!row) return err(c, 400, 'UNKNOWN_PLAN', 'That plan does not exist.');
+  const target = await get(c.env, 'SELECT id, plan FROM users WHERE id = ?', [c.req.param('id')]);
+  if (!target) return err(c, 404, 'NOT_FOUND', 'User not found.');
+  await run(c.env, 'UPDATE users SET plan = ? WHERE id = ?', [plan, target.id]);
+  // A plan change made by an admin moves no money, so it writes no invoice: it is logged as an event.
+  await run(c.env, 'INSERT INTO credit_ledger (id, user_id, delta, reason, job_id, created_at) VALUES (?,?,?,?,?,?)', [
+    newId('led_'), target.id, 0, `plan:${target.plan}->${plan} (by ${user.email})`, null, nowIso(),
+  ]);
+  return json(c, { ok: true, plan });
+});
+
+app.post('/api/admin/users/:id/admin', async (c) => {
+  const user = await requireAdmin(c);
+  if (!user) return null;
+  const body = await c.req.json().catch(() => ({}));
+  const makeAdmin = body.admin ? 1 : 0;
+  const target = await get(c.env, 'SELECT id, email FROM users WHERE id = ?', [c.req.param('id')]);
+  if (!target) return err(c, 404, 'NOT_FOUND', 'User not found.');
+  if (!makeAdmin && target.id === user.id) return err(c, 400, 'SELF', 'You cannot remove your own admin rights.');
+  await run(c.env, 'UPDATE users SET admin = ? WHERE id = ?', [makeAdmin, target.id]);
+  return json(c, { ok: true, admin: !!makeAdmin });
+});
+
+app.get('/api/admin/jobs', async (c) => {
+  const user = await requireAdmin(c);
+  if (!user) return null;
+  const status = String(c.req.query('status') || '').trim();
+  const limit = Math.min(100, Math.max(1, Number(c.req.query('limit')) || 30));
+  const rows = status
+    ? await all(c.env, 'SELECT j.id, j.user_id, u.email, j.type, j.status, j.credits_cost, j.error, j.error_code, j.created_at FROM jobs j LEFT JOIN users u ON u.id = j.user_id WHERE j.status = ? ORDER BY j.created_at DESC LIMIT ?', [status, limit]).catch(() => [])
+    : await all(c.env, 'SELECT j.id, j.user_id, u.email, j.type, j.status, j.credits_cost, j.error, j.error_code, j.created_at FROM jobs j LEFT JOIN users u ON u.id = j.user_id ORDER BY j.created_at DESC LIMIT ?', [limit]).catch(() => []);
+  // A failed job that was never refunded is a real defect; surface it instead of hiding it in a log.
+  const refunded = await all(c.env, "SELECT job_id FROM credit_ledger WHERE reason LIKE 'refund%' AND job_id IS NOT NULL", []).catch(() => []);
+  const refundedIds = new Set(refunded.map((r) => r.job_id));
+  return json(c, {
+    jobs: rows.map((r) => ({
+      id: r.id, userId: r.user_id, email: r.email, type: r.type, status: r.status,
+      credits: Number(r.credits_cost) || 0, error: r.error, errorCode: r.error_code, at: r.created_at,
+      refunded: refundedIds.has(r.id),
+    })),
+  });
+});
+
+app.get('/api/admin/providers', async (c) => {
+  const user = await requireAdmin(c);
+  if (!user) return null;
+  const rows = await all(c.env, 'SELECT p.id, p.user_id, u.email, p.provider, p.status, p.last_checked_at, p.last_error, p.created_at FROM provider_configs p LEFT JOIN users u ON u.id = p.user_id ORDER BY p.created_at DESC LIMIT 50', []).catch(() => []);
+  const catalog = await all(c.env, 'SELECT provider, count(*) AS n FROM provider_configs GROUP BY provider', []).catch(() => []);
+  return json(c, {
+    // Secrets never leave the database: only the provider name, the owner and the status are returned.
+    providers: rows.map((r) => ({
+      id: r.id, userId: r.user_id, email: r.email, provider: r.provider, status: r.status,
+      lastCheckedAt: r.last_checked_at, lastError: r.last_error, createdAt: r.created_at,
+    })),
+    byProvider: catalog.map((r) => ({ provider: r.provider, users: Number(r.n) })),
+  });
+});
+
+app.get('/api/admin/logs', async (c) => {
+  const user = await requireAdmin(c);
+  if (!user) return null;
+  const limit = Math.min(200, Math.max(1, Number(c.req.query('limit')) || 40));
+  // The log is built from what the system actually recorded: failed jobs, provider errors, credit
+  // movements and plan changes. There is no separate log table, so nothing here is synthesized.
+  const failed = await all(c.env, "SELECT id, user_id, error, error_code, created_at FROM jobs WHERE status = 'failed' ORDER BY created_at DESC LIMIT ?", [limit]).catch(() => []);
+  const providerErr = await all(c.env, 'SELECT user_id, provider, last_error, last_checked_at FROM provider_configs WHERE last_error IS NOT NULL ORDER BY last_checked_at DESC LIMIT ?', [limit]).catch(() => []);
+  const events = await all(c.env, 'SELECT user_id, delta, reason, created_at FROM credit_ledger ORDER BY created_at DESC LIMIT ?', [limit]).catch(() => []);
+  const entries = [
+    ...failed.map((r) => ({ at: r.created_at, kind: 'job-failed', actor: r.user_id, detail: `${r.error_code || 'ERROR'}: ${r.error || ''}`.slice(0, 240) })),
+    ...providerErr.map((r) => ({ at: r.last_checked_at, kind: 'provider-error', actor: r.user_id, detail: `${r.provider}: ${String(r.last_error).slice(0, 200)}` })),
+    ...events.map((r) => ({ at: r.created_at, kind: 'credit', actor: r.user_id, detail: `${r.reason} ${r.delta > 0 ? '+' : ''}${r.delta}` })),
+  ].filter((e) => e.at).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, limit);
+  return json(c, { entries });
+});
+
 app.get('/api/health', async (c) => {
   const row = await get(c.env, 'SELECT count(*) AS n FROM users', []).catch(() => null);
   return json(c, { status: 'ok', db: 'd1', users: row?.n ?? null, runtime: 'workers', time: nowIso() });

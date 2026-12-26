@@ -4,10 +4,10 @@
 // voiceover comes from the free voice engine and the music from the CC0 library. The file that comes
 // out is the file the browser encoded, not a claim that something rendered.
 
-import { api } from '../api.js?v=my4w199p';
-import { esc } from '../ui.js?v=my4w199p';
-import { getLocale } from '../i18n.js?v=my4w199p';
-import { exportProjectMp4 } from '../webcodecs-export.js?v=my4w199p';
+import { api } from '../api.js?v=my4wj21z';
+import { esc } from '../ui.js?v=my4wj21z';
+import { getLocale } from '../i18n.js?v=my4wj21z';
+import { exportProjectMp4 } from '../webcodecs-export.js?v=my4wj21z';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
@@ -197,9 +197,14 @@ export async function renderAdBuild(ctx) {
         <video controls playsinline style="width:100%;max-width:340px;border-radius:12px;background:#000" src="${url}"></video>
         <div class="muted" style="font-size:12px;margin-top:6px">
           ${esc(L('أصوات في الملف', 'voices in the file'))}: ${Number(audio.voices) || 0} ·
-          ${esc(L('موسيقى', 'music'))}: ${audio.music ? L('أه', 'yes') : L('لأ', 'no')} ·
+          ${esc(L('موسيقى', 'music'))}: ${(Number(audio.tracks) || 0) > 0 ? L('أه', 'yes') : L('لأ', 'no')} ·
           ${esc(L('نصوص محروقة', 'burned text clips'))}: ${textClips.length} ·
           ${esc(L('لوجو', 'logo'))}: ${brand.logoUrl ? L('أه', 'yes') : L('لأ', 'no')}
+        </div>
+        <div class="muted" style="font-size:11.5px;margin-top:4px">
+          ${esc(L('مستوى الصوت من المخرج نفسه', 'Levels from the mix itself'))}:
+          ${esc(String((audio.overall && audio.overall.rmsDb) ?? '—'))} dB RMS ·
+          ${esc(L('أعلى قمة', 'peak'))} ${esc(String((audio.overall && audio.overall.peakDb) ?? '—'))} dB
         </div>`;
       const a = document.createElement('a');
       a.href = url;
