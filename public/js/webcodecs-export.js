@@ -139,7 +139,7 @@ export async function exportProjectMp4(scenes, opts = {}) {
   const usable = (scenes || []).filter((s) => s && s.videoUrl);
   if (!usable.length) throw new Error('no-ready-scenes');
 
-  const videoConfig = await pickVideoCodec(width, height, fps, 6_000_000);
+  const videoConfig = await pickVideoCodec(width, height, fps, Number(opts.bitrate) || 6_000_000);
   if (!videoConfig) throw new Error('video-encoder-unsupported');
 
   const sampleRate = 48000;

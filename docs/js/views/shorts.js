@@ -3,9 +3,9 @@
 // said. It does not understand the content, and the page says so instead of pretending otherwise.
 // Captions come from text we already have; there is no free Arabic speech-to-text.
 
-import { esc } from '../ui.js?v=my4h8j7p';
-import { getLocale } from '../i18n.js?v=my4h8j7p';
-import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my4h8j7p';
+import { esc } from '../ui.js?v=my4hfnbv';
+import { getLocale } from '../i18n.js?v=my4hfnbv';
+import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my4hfnbv';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
@@ -34,6 +34,22 @@ export async function renderShorts(ctx) {
         <input class="input" id="shorts-file" type="file" accept="video/*" style="margin-top:10px" />
         <div class="muted" id="shorts-status" style="font-size:12.5px;margin-top:8px"></div>
       </div>
+      <div class="card" id="shorts-format" style="display:none">
+        <div class="card-head"><h3>${esc(L('المنصة', 'Format'))}</h3></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <select class="input" id="shorts-platform" style="max-width:220px">
+            <option value="shorts">${esc(L('يوتيوب شورتس — حتى ٦٠ ثانية', 'YouTube Shorts — up to 60 s'))}</option>
+            <option value="reels">${esc(L('ريلز — حتى ٩٠ ثانية', 'Reels — up to 90 s'))}</option>
+            <option value="tiktok">${esc(L('تيك توك — حتى ١٠ دقايق', 'TikTok — up to 10 min'))}</option>
+          </select>
+          <label style="font-size:12.5px;display:flex;gap:6px;align-items:center">
+            ${esc(L('طول الشورت (ث)', 'Short length (s)'))}
+            <input class="input" id="shorts-length" type="number" min="5" max="60" step="1" value="20" style="width:80px" />
+          </label>
+          <span class="muted" id="shorts-limit" style="font-size:12px"></span>
+        </div>
+      </div>
+
       <div class="card" id="shorts-captions" style="display:none">
         <div class="card-head"><h3>${esc(L('نص الترجمة', 'Caption text'))}</h3></div>
         <textarea class="input" id="shorts-text" rows="3" style="width:100%;font-family:inherit" placeholder="${esc(L('اكتبي أو الصقي النص اللي هيظهر على الشورت', 'Write or paste the text that will appear on the short'))}"></textarea>
@@ -47,6 +63,7 @@ export async function renderShorts(ctx) {
       <div class="card" id="shorts-results" style="display:none">
         <div class="card-head"><h3>${esc(L('اللحظات المقترحة', 'Suggested moments'))}</h3><span class="pill" id="shorts-count">0</span></div>
         <div id="shorts-list" class="stack" style="gap:10px"></div>
+        <div id="shorts-titles"></div>
       </div>
     </div>`;
 
@@ -54,6 +71,20 @@ export async function renderShorts(ctx) {
   const statusEl = view.querySelector('#shorts-status');
   const resultsEl = view.querySelector('#shorts-results');
   const captionsEl = view.querySelector('#shorts-captions');
+  const formatEl = view.querySelector('#shorts-format');
+  const platformEl = view.querySelector('#shorts-platform');
+  const lengthEl = view.querySelector('#shorts-length');
+  const limitEl = view.querySelector('#shorts-limit');
+  const PLATFORM_LIMITS = { shorts: 60, reels: 90, tiktok: 600 };
+  const applyLimit = () => {
+    const max = PLATFORM_LIMITS[platformEl.value] || 60;
+    lengthEl.max = String(Math.min(60, max));
+    if (Number(lengthEl.value) > Math.min(60, max)) lengthEl.value = String(Math.min(60, max));
+    limitEl.textContent = `${L('أقصى طول للمنصة', 'Platform maximum')}: ${max}${L('ث', 's')} · ${L('الملف', 'file')} 9:16`;
+  };
+  platformEl.onchange = applyLimit;
+  lengthEl.onchange = applyLimit;
+  applyLimit();
   const textEl = view.querySelector('#shorts-text');
   const listEl = view.querySelector('#shorts-list');
   const countEl = view.querySelector('#shorts-count');
@@ -156,6 +187,7 @@ export async function renderShorts(ctx) {
     countEl.textContent = String(picked.length);
     resultsEl.style.display = '';
     captionsEl.style.display = '';
+    formatEl.style.display = '';
 
     // thumbnails for the suggested starts
     const thumbs = [];
@@ -200,6 +232,9 @@ export async function renderShorts(ctx) {
           status.textContent = L('المتصفح ده مش بيدعم التصدير من غير سيرفر.', 'This browser does not support in-browser export.');
           return;
         }
+        const maxLen = Math.min(60, PLATFORM_LIMITS[platformEl.value] || 60);
+        const wantLen = Math.max(5, Math.min(maxLen, Number(lengthEl.value) || 20));
+        const clipLength = wantLen;
         const words = String(textEl.value || '').trim();
         const chunks = words ? words.split(/[.!؟\n]+/).map((x) => x.trim()).filter(Boolean) : [];
         const textClips = chunks.map((chunk, index) => ({
@@ -219,6 +254,7 @@ export async function renderShorts(ctx) {
             width: 720,
             height: 1280,
             fps: 30,
+            bitrate: 2_500_000,
             textClips,
             onProgress: (p) => {
               const pct = p && typeof p.percent === 'number' ? p.percent : 0;
@@ -239,6 +275,39 @@ export async function renderShorts(ctx) {
         }
       };
     });
+
+    // titles and descriptions, written from the text she supplied — not invented from the video
+    const supplied = String(textEl.value || '').trim();
+    const firstLine = (supplied.split(/[.!؟\n]/)[0] || '').trim();
+    const tags = L('#فيديو #تسويق #محتوى', '#video #marketing #content');
+    const titleEl = document.getElementById('shorts-titles');
+    if (titleEl) {
+      const title = firstLine ? firstLine.slice(0, 60) : L('شورت من الفيديو', 'A short from the video');
+      titleEl.innerHTML = `
+        <div style="margin-top:6px">
+          <b style="font-size:12.5px">${esc(L('العنوان', 'Title'))}</b>
+          <div style="display:flex;gap:6px;align-items:center;margin-top:4px">
+            <input class="input" readonly value="${esc(title)}" style="flex:1" />
+            <button class="btn" data-copy="${esc(title)}">${esc(L('انسخي', 'Copy'))}</button>
+          </div>
+          <b style="font-size:12.5px;display:block;margin-top:8px">${esc(L('الوصف', 'Description'))}</b>
+          <div style="display:flex;gap:6px;align-items:center;margin-top:4px">
+            <textarea class="input" readonly rows="3" style="flex:1;font-family:inherit">${esc((supplied || title) + '\n' + tags)}</textarea>
+            <button class="btn" data-copy="${esc((supplied || title) + ' ' + tags)}">${esc(L('انسخي', 'Copy'))}</button>
+          </div>
+          <p class="muted" style="font-size:12px;margin:6px 0 0">${esc(L('العنوان والوصف مكتوبين من النص اللي انتي كتبتيه، مش من تحليل الفيديو.', 'The title and description are written from the text you supplied, not from analysing the video.'))}</p>
+        </div>`;
+      titleEl.querySelectorAll('[data-copy]').forEach((btn) => {
+        btn.onclick = async () => {
+          try {
+            await navigator.clipboard.writeText(btn.dataset.copy);
+            btn.textContent = L('اتنسخ', 'Copied');
+          } catch {
+            btn.textContent = L('النسخ مرفوض', 'Copy blocked');
+          }
+        };
+      });
+    }
 
     statusEl.textContent += ` · ${L('التقدير بيعتمد على الصورة والصوت، مش على فهم الكلام.', 'The score uses picture and sound, not an understanding of the speech.')}`;
   };

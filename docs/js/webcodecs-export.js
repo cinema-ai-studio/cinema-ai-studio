@@ -9,7 +9,7 @@
 // A scene without a real video URL is skipped; a track that will not load is reported, never
 // replaced with silence pretending to be it.
 
-import { Muxer, ArrayBufferTarget } from './vendor/mp4-muxer.js?v=my4h8j7p';
+import { Muxer, ArrayBufferTarget } from './vendor/mp4-muxer.js?v=my4hfnbv';
 
 const VIDEO_CODECS = ['avc1.42E01E', 'avc1.4D401F', 'avc1.640028'];
 const AUDIO_CODECS = ['opus'];
@@ -139,7 +139,7 @@ export async function exportProjectMp4(scenes, opts = {}) {
   const usable = (scenes || []).filter((s) => s && s.videoUrl);
   if (!usable.length) throw new Error('no-ready-scenes');
 
-  const videoConfig = await pickVideoCodec(width, height, fps, 6_000_000);
+  const videoConfig = await pickVideoCodec(width, height, fps, Number(opts.bitrate) || 6_000_000);
   if (!videoConfig) throw new Error('video-encoder-unsupported');
 
   const sampleRate = 48000;
