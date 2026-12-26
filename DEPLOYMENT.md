@@ -316,3 +316,31 @@ not opened in the check — verify the dialog first thing next run.
 - Advanced Arabic AI Dubbing Studio (after multitrack is reported). Fixed constraints from main: no lip sync
   (paid API), MSA/limited Egyptian only on free engines, NO voice cloning path at all — engine voices only,
   and the page must say plainly what is missing.
+
+## 26 Dec — timeline export, dubbing, sound design (all live)
+
+Timeline export (verified with one file): 6 video clips + 6 text clips + second video track + music ->
+720x1280, 24.0 s, 13.1 MB, text on all 720 frames, overlay on 120. Gaps on a lane are still ignored;
+text style/position fixed; overlay is a fixed picture-in-picture. Proof rule from main: read the file the
+button produced, never the last blob the page made (that hook has produced two wrong reports).
+
+Dubbing studio (#/dubbing/:projectId): per-line synthesis from the free engine voice (MSA ar / en only),
+per-speaker speed, translation ar<->en, SRT download, and "put the lines on the timeline" which appends
+audio clips at sequential start times (verified: 4 lines at 0/5.3/10.9/12.2 s). No cloning path at all.
+Not done: measuring per-line levels in the finished mix.
+
+Sound design (#/sound/:projectId): CC0 library music only (no AI music exists free), keyword+length
+matching per scene with visible hits, volume, fade in/out, ducking under dialogue, compressor+makeup
+mastering. Verified: 4 beds in a 24 s export; ducking engages (audio report ducked:true) when a voice
+line exists. Not built yet: the SFX half of the brief.
+
+Infra fixes: scripts/sync-edge.mjs generates supabase/functions/app/app-edge.js from worker/app.js
+(the edge copy had silently drifted, which made new routes answer with the SPA HTML); overlay clips are
+now uploaded via POST /api/projects/:id/overlay as media assets instead of inline base64 (that mistake
+grew a project to 1.66 MB and hung the timeline page); unauthenticated API calls return 401 not 500.
+
+## Queued briefs (order from main)
+1. AI Viral Shorts Factory: split a long video, heuristic moment detection (scene changes, loudness,
+   speech density - labelled approximate), vertical reframe, animated captions from text we have
+   (no free Arabic ASR), titles/descriptions, thumbnails, TikTok/Reels/Shorts exports.
+2. Sound design: the SFX half.
