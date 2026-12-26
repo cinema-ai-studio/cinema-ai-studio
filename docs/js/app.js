@@ -1,17 +1,17 @@
-import { api, ApiError } from './api.js?v=my4h4ady';
-import { setLocale, t, getLocale } from './i18n.js?v=my4h4ady';
-import { icons, esc, initials, toast } from './ui.js?v=my4h4ady';
-import { renderAuth } from './views/auth.js?v=my4h4ady';
-import { renderDashboard } from './views/dashboard.js?v=my4h4ady';
-import { renderStudio } from './views/studio.js?v=my4h4ady';
-import { renderTemplates } from './views/templates.js?v=my4h4ady';
-import { renderSettings } from './views/settings.js?v=my4h4ady';
-import { renderPlans } from './views/plans.js?v=my4h4ady';
-import { renderVfx } from './views/vfx.js?v=my4h4ady';
-import { renderTimeline } from './views/timeline.js?v=my4h4ady';
-import { renderDubbing } from './views/dubbing.js?v=my4h4ady';
-import { renderSound } from './views/sound.js?v=my4h4ady';
-import { renderShorts } from './views/shorts.js?v=my4h4ady';
+import { api, ApiError } from './api.js?v=my4h4sg6';
+import { setLocale, t, getLocale } from './i18n.js?v=my4h4sg6';
+import { icons, esc, initials, toast } from './ui.js?v=my4h4sg6';
+import { renderAuth } from './views/auth.js?v=my4h4sg6';
+import { renderDashboard } from './views/dashboard.js?v=my4h4sg6';
+import { renderStudio } from './views/studio.js?v=my4h4sg6';
+import { renderTemplates } from './views/templates.js?v=my4h4sg6';
+import { renderSettings } from './views/settings.js?v=my4h4sg6';
+import { renderPlans } from './views/plans.js?v=my4h4sg6';
+import { renderVfx } from './views/vfx.js?v=my4h4sg6';
+import { renderTimeline } from './views/timeline.js?v=my4h4sg6';
+import { renderDubbing } from './views/dubbing.js?v=my4h4sg6';
+import { renderSound } from './views/sound.js?v=my4h4sg6';
+import { renderShorts } from './views/shorts.js?v=my4h4sg6';
 
 export const state = {
   me: null,
