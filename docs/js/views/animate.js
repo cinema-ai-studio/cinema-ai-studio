@@ -5,9 +5,9 @@
 // background, and camera movement. Hair and clothes move as part of the motion but are not controlled
 // on their own, and lip sync needs a paid provider, so that row is labelled and locked instead of faked.
 
-import { api } from '../api.js?v=my521tch';
-import { esc } from '../ui.js?v=my521tch';
-import { getLocale } from '../i18n.js?v=my521tch';
+import { api } from '../api.js?v=my525gjf';
+import { esc } from '../ui.js?v=my525gjf';
+import { getLocale } from '../i18n.js?v=my525gjf';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
@@ -40,7 +40,7 @@ function chip(status, progress) {
 export async function renderAnimate(ctx) {
   const { view, route } = ctx;
   const projectsData = await api.get('/api/projects');
-  const projects = (projectsData.projects || []).filter((p) => (p.scenes || []).length);
+  const projects = projectsData.projects || [];
   const wanted = route.id || new URLSearchParams((location.hash.split('?')[1] || '')).get('project');
   let projectId = wanted || projects[0]?.id || null;
 

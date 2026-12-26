@@ -40,7 +40,7 @@ function chip(status, progress) {
 export async function renderAnimate(ctx) {
   const { view, route } = ctx;
   const projectsData = await api.get('/api/projects');
-  const projects = (projectsData.projects || []).filter((p) => (p.scenes || []).length);
+  const projects = projectsData.projects || [];
   const wanted = route.id || new URLSearchParams((location.hash.split('?')[1] || '')).get('project');
   let projectId = wanted || projects[0]?.id || null;
 
