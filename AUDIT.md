@@ -136,3 +136,16 @@ now (Hugging Face Space returns no video), and the app charges nothing for it.
 - #/vfx, #/shorts, #/dubbing, #/sound action buttons: need an uploaded file; the flows were tested in
   earlier sessions (measured exports and decoded audio) and will be re-run here for the final report.
 - #/studio "تصدير" and "توليد من المتصفح": spend real work/credits; scheduled for the export batch.
+
+## 10. Buttons — batch 2 (vfx, dubbing)
+
+| Page | Button | Steps | Result | Pass |
+| --- | --- | --- | --- | --- |
+| #/vfx | upload + عالجي المقطع | uploaded a 6 s 640×360 clip, ticked vignette + film grain + camera shake | "خلص. الملف جاهز تحت · 640×360 · 4.3 MB · 6 ثانية"; decoded frame at 1 s: corner luminance **24.7**, centre **122.3** — the vignette is really in the pixels | pass |
+| #/dubbing | ولّدي الأصوات | 4 lines, Arabic MSA | 4 lines synthesised with measured lengths 5.3 s / 5.6 s / 1.3 s / 6.0 s (18.2 s total) | pass |
+| #/dubbing | (page open) | opened `#/dubbing/<new project>` | showed a **hardcoded sample script** from another topic instead of the project's lines | **fail — fixed** |
+
+### Bug 8: the dubbing box ignored the project
+Opening the dubbing studio inside a project always filled the script box with the same example lines
+about Instagram marketing, whatever project was open. Fixed: the box now loads that project's own
+scenes (speaker + text), and only falls back to the sample when there is no project in the route.
