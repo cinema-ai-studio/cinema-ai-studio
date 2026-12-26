@@ -3,10 +3,10 @@
 // per-speaker speed, translation, timing, subtitles and a mix. What is not: the Gulf, Saudi and
 // Levantine dialects at quality, lip sync, and voice cloning of any kind. Those are stated on the page.
 
-import { api } from '../api.js?v=my4xwd6q';
-import { esc } from '../ui.js?v=my4xwd6q';
-import { getLocale } from '../i18n.js?v=my4xwd6q';
-import { downloadBlob } from '../webcodecs-export.js?v=my4xwd6q';
+import { api } from '../api.js?v=my4yf4tk';
+import { esc } from '../ui.js?v=my4yf4tk';
+import { getLocale } from '../i18n.js?v=my4yf4tk';
+import { downloadBlob } from '../webcodecs-export.js?v=my4yf4tk';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
@@ -59,7 +59,7 @@ export async function renderDubbing(ctx) {
 
       <div class="card">
         <div class="card-head"><h3>${esc(L('السكريبت', 'Script'))}</h3></div>
-        <textarea class="input" id="dub-script" rows="7" style="width:100%;font-family:inherit">سلمى: إزاي مشروع صغير يوصل للناس على إنستجرام؟\nكريم: السر مش في الإعلان، السر في أول تلات ثواني.\nسلمى: يعني إيه؟\nكريم: خلّي المشاهد يشوف النتيجة قبل ما تقول أي حاجة.</textarea>
+        <textarea class="input" id="dub-script" rows="7" style="width:100%;font-family:inherit"></textarea>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">
           <select class="input" id="dub-lang" style="max-width:200px">
             <option value="ar">${esc(L('عربي (فصحى)', 'Arabic (MSA)'))}</option>
@@ -80,6 +80,24 @@ export async function renderDubbing(ctx) {
     </div>`;
 
   const scriptEl = view.querySelector('#dub-script');
+  // Opened from inside a project, the box shows that project's own lines. The sample script is only a
+  // starting point for someone who arrived here with no project, never a substitute for the real one.
+  if (ctx.route && ctx.route.id) {
+    try {
+      const data = await api.get(`/api/projects/${ctx.route.id}`);
+      const scenes = data.project.scenes || [];
+      const fromScenes = scenes
+        .filter((sc) => (sc.text || '').trim())
+        .map((sc) => `${sc.speaker ? `${sc.speaker}: ` : ''}${String(sc.text).replace(/^[^:：]{1,24}[:：]\s*/, '').trim()}`)
+        .join('\n');
+      scriptEl.value = fromScenes || '';
+      if (!fromScenes) scriptEl.placeholder = L('المشروع ده مفيهوش سطور لسه.', 'This project has no lines yet.');
+    } catch {
+      scriptEl.placeholder = L('مش قادر أقرا المشروع.', 'Could not read the project.');
+    }
+  } else {
+    scriptEl.value = 'سلمى: إزاي مشروع صغير يوصل للناس على إنستجرام؟\nكريم: السر مش في الإعلان، السر في أول تلات ثواني.\nسلمى: يعني إيه؟\nكريم: خلّي المشاهد يشوف النتيجة قبل ما تقول أي حاجة.';
+  }
   const langEl = view.querySelector('#dub-lang');
   const statusEl = view.querySelector('#dub-status');
   const linesEl = view.querySelector('#dub-lines');
