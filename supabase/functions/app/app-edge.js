@@ -1276,15 +1276,48 @@ function motionPrompt(base, camera) {
   return `${clean || 'the character breathes, blinks and moves naturally'}. ${move}. Keep the face, hairstyle, clothing and colours identical to the reference image.`;
 }
 
+// The animation engine works on any still, not only a project scene: a character sheet, a scene image,
+// or a picture the user just uploaded. A still that belongs to no project lands in the clips library,
+// so it is saved, playable, and can be pulled into an edit later.
+const LIBRARY_TITLE = 'مكتبة الكليبات';
+
+async function libraryProject(env, userId) {
+  const existing = await all(env, "SELECT * FROM projects WHERE user_id = ? AND title = ? ORDER BY created_at ASC LIMIT 1", [userId, LIBRARY_TITLE]);
+  if (existing.length) return existing[0];
+  const id = newId('prj_');
+  const ts = nowIso();
+  await run(env, 'INSERT INTO projects (id, user_id, title, aspect, template, locale, scenes, settings, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)', [
+    id, userId, LIBRARY_TITLE, '16:9', null, 'ar', '[]', JSON.stringify({ library: true, musicVolume: 0.18, transitions: 'fade' }), ts, ts,
+  ]);
+  return get(env, 'SELECT * FROM projects WHERE id = ?', [id]);
+}
+
 app.post('/api/animate', async (c) => {
   const user = await requireUser(c);
   if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   const body = await c.req.json().catch(() => ({}));
-  const project = await get(c.env, 'SELECT * FROM projects WHERE id = ? AND user_id = ?', [String(body.projectId || ''), user.id]);
-  if (!project) return err(c, 404, 'NOT_FOUND', 'Project not found.');
-  const scenes = JSON.parse(project.scenes || '[]');
-  const idx = scenes.findIndex((s) => s.id === body.sceneId);
-  if (idx === -1) return err(c, 404, 'SCENE_NOT_FOUND', 'Scene not found in this project.');
+  let project = null;
+  if (body.projectId && body.sceneId) {
+    project = await get(c.env, 'SELECT * FROM projects WHERE id = ? AND user_id = ?', [String(body.projectId), user.id]);
+    if (!project) return err(c, 404, 'NOT_FOUND', 'Project not found.');
+  } else {
+    // No scene given: animate a loose still into the clips library.
+    if (!String(body.imageUrl || '').trim()) return err(c, 400, 'IMAGE_REQUIRED', 'Send the image URL you want animated.');
+    project = await libraryProject(c.env, user.id);
+  }
+  let scenes = JSON.parse(project.scenes || '[]');
+  let idx = scenes.findIndex((s) => s.id === body.sceneId);
+  if (idx === -1) {
+    if (body.sceneId) return err(c, 404, 'SCENE_NOT_FOUND', 'Scene not found in this project.');
+    const fresh = {
+      id: newId('scn_'), order: scenes.length, text: '', subtitle: '',
+      duration: Math.min(12, Math.max(4, Math.round(Number(body.seconds) || 4))),
+      speaker: '', prompt: String(body.prompt || '').slice(0, 1200),
+      imageUrl: String(body.imageUrl), imageAssetId: body.imageAssetId || null, mode: 'image2video', status: 'draft',
+    };
+    scenes = [...scenes, fresh];
+    idx = scenes.length - 1;
+  }
   const scene = scenes[idx];
   let imageUrl = String(body.imageUrl || scene.imageUrl || '').trim();
   if (!imageUrl && scene.imageAssetId) {

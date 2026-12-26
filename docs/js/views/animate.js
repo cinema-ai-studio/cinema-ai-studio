@@ -5,9 +5,9 @@
 // background, and camera movement. Hair and clothes move as part of the motion but are not controlled
 // on their own, and lip sync needs a paid provider, so that row is labelled and locked instead of faked.
 
-import { api } from '../api.js?v=my52gjy6';
-import { esc } from '../ui.js?v=my52gjy6';
-import { getLocale } from '../i18n.js?v=my52gjy6';
+import { api } from '../api.js?v=my52lhzs';
+import { esc } from '../ui.js?v=my52lhzs';
+import { getLocale } from '../i18n.js?v=my52lhzs';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
@@ -79,6 +79,41 @@ export async function renderAnimate(ctx) {
       </div>
       <button class="btn" id="an-queue-all">${esc(L('حرّك كل المشاهد الناقصة', 'Animate every missing scene'))}</button>
       <button class="btn" id="an-refresh">${esc(L('تحديث', 'Refresh'))}</button>
+    </div>
+
+    <div class="card" style="margin-bottom:14px">
+      <h3 style="margin:0 0 4px">${esc(L('حرّك صورة لوحدها', 'Animate a single image'))}</h3>
+      <p class="muted" style="font-size:12.5px;margin:0 0 10px">${esc(L('صورة شخصية من مصمم الشخصيات، صورة مشهد، أو صورة من جهازك. لو مش تابعة لمشروع، الكليب بيتحفظ في «مكتبة الكليبات» وتقدري تستخدميه في المونتاج بعدين.',
+        'A character sheet, a scene image, or a picture from your device. If it belongs to no project, the clip is saved in the clips library and can go into an edit later.'))}</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+        <div class="field" style="flex:1;min-width:220px;margin:0">
+          <label class="label">${esc(L('صورة من جهازك', 'Image from your device'))}</label>
+          <input class="input" type="file" id="an-file" accept="image/png,image/jpeg,image/webp" />
+        </div>
+        <div class="field" style="flex:1;min-width:220px;margin:0">
+          <label class="label">${esc(L('أو رابط صورة', 'Or an image URL'))}</label>
+          <input class="input" id="an-url" placeholder="https://..." />
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:8px">
+        <div class="field" style="flex:1;min-width:200px;margin:0">
+          <label class="label">${esc(L('الحركة المطلوبة', 'Motion prompt'))}</label>
+          <input class="input" id="an-prompt" placeholder="${esc(L('البنت تلف راسها وتبتسم', 'the girl turns her head and smiles'))}" />
+        </div>
+        <select class="select" id="an-camera" style="width:130px">
+          ${CAMERAS.map((c) => `<option value="${c.id}" ${c.id === 'static' ? 'selected' : ''}>${esc(L(c.ar, c.en))}</option>`).join('')}
+        </select>
+        <div style="display:flex;align-items:center;gap:6px">
+          <input type="range" id="an-seconds" min="4" max="12" step="1" value="4" />
+          <span id="an-seconds-label" style="font-size:12px;min-width:30px">4s</span>
+        </div>
+        <select class="select" id="an-provider" style="width:190px">
+          ${providers.map((pr) => `<option value="${esc(pr.id)}" ${pr.ready ? '' : 'disabled'} ${pr.id === 'agnes_video' ? 'selected' : ''}>${esc(`${L(pr.name.ar, pr.name.en)} — ${pr.free ? L('مجاني', 'free') : `~$${pr.price4s} / 4s`}${pr.ready ? '' : ` (${L('محتاج مفتاح', 'needs key')})`}`)}</option>`).join('')}
+        </select>
+        <button class="btn primary" id="an-go">${esc(L('حرّك الصورة دي', 'Animate this image'))}</button>
+      </div>
+      <div id="an-single-msg" class="muted" style="font-size:12px;margin-top:8px"></div>
+      <div id="an-single-out"></div>
     </div>
 
     <div id="an-scenes"></div>
@@ -276,6 +311,67 @@ export async function renderAnimate(ctx) {
     }
     btn.disabled = false;
     await load();
+  };
+
+  const singleMsg = view.querySelector('#an-single-msg');
+  const singleOut = view.querySelector('#an-single-out');
+  view.querySelector('#an-seconds').oninput = (e) => { view.querySelector('#an-seconds-label').textContent = `${e.target.value}s`; };
+  view.querySelector('#an-go').onclick = async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    singleOut.innerHTML = '';
+    try {
+      let imageUrl = view.querySelector('#an-url').value.trim();
+      const file = view.querySelector('#an-file').files?.[0];
+      if (file) {
+        singleMsg.textContent = L('بيرفع الصورة...', 'Uploading the image...');
+        const up = await api.upload('/api/upload', file);
+        imageUrl = up.asset.url;
+      }
+      if (!imageUrl) {
+        singleMsg.textContent = L('اختاري صورة من جهازك أو حطي رابطها.', 'Pick an image from your device or paste its URL.');
+        btn.disabled = false;
+        return;
+      }
+      singleMsg.textContent = L('بيتبعت للمحرك...', 'Sending to the engine...');
+      const res = await api.post('/api/animate', {
+        imageUrl,
+        prompt: view.querySelector('#an-prompt').value.trim(),
+        camera: view.querySelector('#an-camera').value,
+        seconds: Number(view.querySelector('#an-seconds').value) || 4,
+        provider: view.querySelector('#an-provider').value,
+      });
+      singleOut.innerHTML = `<div class="card" style="margin-top:10px;display:flex;gap:12px;align-items:center">
+        <img src="${esc(imageUrl)}" alt="" style="width:120px;height:68px;object-fit:cover;border-radius:8px" />
+        <div style="flex:1"><div data-single-chip>${chip('queued')}</div><div class="muted" style="font-size:12px" data-single-msg>${esc(L('في الطابور', 'Queued'))}</div></div>
+        <div data-single-player></div>
+      </div>`;
+      const tickOne = async () => {
+        const r = await api.get(`/api/animate/${res.taskId}`).catch(() => null);
+        if (!r) return;
+        const c = singleOut.querySelector('[data-single-chip]');
+        const m = singleOut.querySelector('[data-single-msg]');
+        if (c) c.innerHTML = chip(r.status === 'completed' ? 'ready' : r.status, r.progress);
+        if (m) {
+          m.textContent = r.status === 'queued'
+            ? (r.retryInSeconds ? L(`الطابور ممتلئ — إعادة بعد ${r.retryInSeconds} ثانية`, `Queue full — retry in ${r.retryInSeconds}s`) : L('في الطابور', 'Queued'))
+            : r.status === 'running' ? L(`بيتولّد ${r.progress || 0}%`, `Generating ${r.progress || 0}%`)
+              : r.status === 'completed' ? L('جاهز — اتحفظ في مكتبة الكليبات', 'Ready — saved in the clips library')
+                : `${L('فشل', 'Failed')}: ${r.error || ''}`;
+        }
+        if (r.status === 'completed') {
+          const p = singleOut.querySelector('[data-single-player]');
+          if (p) p.innerHTML = `<video src="${esc(r.url)}" controls playsinline style="width:180px;border-radius:8px"></video>`;
+          await load();
+          return;
+        }
+        if (r.status === 'queued' || r.status === 'running') setTimeout(tickOne, 7000);
+      };
+      setTimeout(tickOne, 4000);
+    } catch (err) {
+      singleMsg.textContent = err.message;
+    }
+    btn.disabled = false;
   };
 
   ctx.state.cleanup = () => { pollers.clear(); };
