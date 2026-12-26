@@ -279,7 +279,27 @@ export async function renderTimeline(ctx) {
       <button class="btn" data-act="in-long">${esc(L('قص البداية', 'Trim start'))} −</button>
       <button class="btn" data-act="out-short">${esc(L('قص النهاية', 'Trim end'))} −</button>
       <button class="btn" data-act="out-long">${esc(L('قص النهاية', 'Trim end'))} +</button>
-      <button class="btn" data-act="delete">${esc(L('حذف', 'Delete'))}</button>`;
+      <button class="btn" data-act="delete">${esc(L('حذف', 'Delete'))}</button>
+      ${found.track.kind === 'text' ? `
+        <span style="display:flex;gap:6px;align-items:center;font-size:12.5px">
+          ${esc(L('مكان النص', 'Text position'))}
+          <select class="input" data-style="position" style="max-width:130px">
+            <option value="top" ${found.clip.position === 'top' ? 'selected' : ''}>${esc(L('فوق', 'Top'))}</option>
+            <option value="middle" ${found.clip.position === 'middle' ? 'selected' : ''}>${esc(L('وسط', 'Middle'))}</option>
+            <option value="bottom" ${!found.clip.position || found.clip.position === 'bottom' ? 'selected' : ''}>${esc(L('تحت', 'Bottom'))}</option>
+          </select>
+          <input type="color" data-style="color" value="${esc(found.clip.color || '#ffffff')}" />
+          <input type="range" min="14" max="64" step="2" data-style="size" value="${Number(found.clip.size) || 32}" style="width:100px" />
+        </span>` : ''}`;
+    nudgeEl.querySelectorAll('[data-style]').forEach((input) => {
+      input.oninput = () => {
+        const found2 = findClip(selected);
+        if (!found2) return;
+        if (input.dataset.style === 'size') found2.clip.size = Number(input.value);
+        else found2.clip[input.dataset.style] = input.value;
+        scheduleSave();
+      };
+    });
     nudgeEl.querySelectorAll('button').forEach((b) => {
       b.onclick = () => {
         const act = b.dataset.act;
@@ -455,6 +475,9 @@ export async function renderTimeline(ctx) {
       start: Number(c.start) || 0,
       duration: Number(c.duration) || 2,
       text: c.text || c.label || '',
+      position: c.position || 'bottom',
+      size: Number(c.size) || undefined,
+      color: c.color || undefined,
     })).filter((c) => c.text);
     const audioTrack = timeline.tracks.find((t) => t.kind === 'audio');
     const audioTracks = (audioTrack ? audioTrack.clips : [])

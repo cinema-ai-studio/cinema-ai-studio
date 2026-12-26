@@ -371,7 +371,11 @@ export async function exportProjectMp4(scenes, opts = {}) {
       if (line) lines.push(line);
       const lineHeight = size * 1.25;
       const blockHeight = lines.length * lineHeight;
-      const cy = clip.position === 'top' ? height * 0.12 + blockHeight / 2 : height * 0.88 - blockHeight / 2;
+      const cy = clip.position === 'top'
+        ? height * 0.12 + blockHeight / 2
+        : clip.position === 'middle'
+          ? height * 0.5
+          : height * 0.88 - blockHeight / 2;
       // a dark plate behind the words so they stay readable over any picture
       ctx2d.fillStyle = 'rgba(0,0,0,0.45)';
       const padX = size * 0.6;
