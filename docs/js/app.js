@@ -1,17 +1,18 @@
-import { api, ApiError } from './api.js?v=my4ikhla';
-import { setLocale, t, getLocale } from './i18n.js?v=my4ikhla';
-import { icons, esc, initials, toast } from './ui.js?v=my4ikhla';
-import { renderAuth } from './views/auth.js?v=my4ikhla';
-import { renderDashboard } from './views/dashboard.js?v=my4ikhla';
-import { renderStudio } from './views/studio.js?v=my4ikhla';
-import { renderTemplates } from './views/templates.js?v=my4ikhla';
-import { renderSettings } from './views/settings.js?v=my4ikhla';
-import { renderPlans } from './views/plans.js?v=my4ikhla';
-import { renderVfx } from './views/vfx.js?v=my4ikhla';
-import { renderTimeline } from './views/timeline.js?v=my4ikhla';
-import { renderDubbing } from './views/dubbing.js?v=my4ikhla';
-import { renderSound } from './views/sound.js?v=my4ikhla';
-import { renderShorts } from './views/shorts.js?v=my4ikhla';
+import { api, ApiError } from './api.js?v=my4vaxd6';
+import { setLocale, t, getLocale } from './i18n.js?v=my4vaxd6';
+import { icons, esc, initials, toast } from './ui.js?v=my4vaxd6';
+import { renderAuth } from './views/auth.js?v=my4vaxd6';
+import { renderDashboard } from './views/dashboard.js?v=my4vaxd6';
+import { renderStudio } from './views/studio.js?v=my4vaxd6';
+import { renderTemplates } from './views/templates.js?v=my4vaxd6';
+import { renderSettings } from './views/settings.js?v=my4vaxd6';
+import { renderPlans } from './views/plans.js?v=my4vaxd6';
+import { renderVfx } from './views/vfx.js?v=my4vaxd6';
+import { renderTimeline } from './views/timeline.js?v=my4vaxd6';
+import { renderDubbing } from './views/dubbing.js?v=my4vaxd6';
+import { renderSound } from './views/sound.js?v=my4vaxd6';
+import { renderShorts } from './views/shorts.js?v=my4vaxd6';
+import { renderAds } from './views/ads.js?v=my4vaxd6';
 
 export const state = {
   me: null,
@@ -70,6 +71,7 @@ const NAV = [
   { id: 'dubbing', icon: icons.studio || icons.templates, path: '/dubbing' },
   { id: 'sound', icon: icons.studio || icons.templates, path: '/sound' },
   { id: 'shorts', icon: icons.templates, path: '/shorts' },
+  { id: 'ads', icon: icons.studio || icons.templates, path: '/ads' },
   { id: 'settings', icon: icons.settings, path: '/settings' },
   { id: 'plans', icon: icons.plans, path: '/plans' },
 ];
@@ -227,6 +229,7 @@ async function render() {
     else if (route.name === 'dubbing') await renderDubbing(ctx);
     else if (route.name === 'sound') await renderSound(ctx);
     else if (route.name === 'shorts') await renderShorts(ctx);
+    else if (route.name === 'ads') await renderAds(ctx);
     else if (route.name === 'studio') await renderStudio(ctx);
     else navigate('/dashboard');
   } catch (err) {

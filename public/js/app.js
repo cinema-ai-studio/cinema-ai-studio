@@ -12,6 +12,7 @@ import { renderTimeline } from './views/timeline.js';
 import { renderDubbing } from './views/dubbing.js';
 import { renderSound } from './views/sound.js';
 import { renderShorts } from './views/shorts.js';
+import { renderAds } from './views/ads.js';
 
 export const state = {
   me: null,
@@ -70,6 +71,7 @@ const NAV = [
   { id: 'dubbing', icon: icons.studio || icons.templates, path: '/dubbing' },
   { id: 'sound', icon: icons.studio || icons.templates, path: '/sound' },
   { id: 'shorts', icon: icons.templates, path: '/shorts' },
+  { id: 'ads', icon: icons.studio || icons.templates, path: '/ads' },
   { id: 'settings', icon: icons.settings, path: '/settings' },
   { id: 'plans', icon: icons.plans, path: '/plans' },
 ];
@@ -227,6 +229,7 @@ async function render() {
     else if (route.name === 'dubbing') await renderDubbing(ctx);
     else if (route.name === 'sound') await renderSound(ctx);
     else if (route.name === 'shorts') await renderShorts(ctx);
+    else if (route.name === 'ads') await renderAds(ctx);
     else if (route.name === 'studio') await renderStudio(ctx);
     else navigate('/dashboard');
   } catch (err) {
