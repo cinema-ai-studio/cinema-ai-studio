@@ -893,11 +893,19 @@ app.get('/api/projects/:id/subtitles', async (c) => {
   if (!project) return err(c, 404, 'NOT_FOUND', 'Project not found.');
   const cues = cuesFromScenes(JSON.parse(project.scenes || '[]'));
   const format = String(c.req.query('format') || 'srt').toLowerCase();
+  // These are raw Responses, so they carry their own CORS headers: without them the SPA cannot read the
+  // subtitle file at all (fetch fails before the body arrives).
+  const corsHeaders = {
+    'Access-Control-Allow-Origin': c.req.header('Origin') || c.env.CORS_ORIGIN || '*',
+    'Access-Control-Allow-Credentials': 'true',
+    'Access-Control-Expose-Headers': 'Content-Disposition',
+    Vary: 'Origin',
+  };
   if (format === 'vtt') {
-    return new Response(toVtt(cues), { headers: { 'Content-Type': 'text/vtt; charset=utf-8' } });
+    return new Response(toVtt(cues), { headers: { ...corsHeaders, 'Content-Type': 'text/vtt; charset=utf-8' } });
   }
   return new Response(toSrt(cues), {
-    headers: { 'Content-Type': 'application/x-subrip; charset=utf-8', 'Content-Disposition': `attachment; filename="${project.id}.srt"` },
+    headers: { ...corsHeaders, 'Content-Type': 'application/x-subrip; charset=utf-8', 'Content-Disposition': `attachment; filename="${project.id}.srt"` },
   });
 });
 
