@@ -560,7 +560,20 @@ export async function exportProjectMp4(scenes, opts = {}) {
 
   if (voiceScenes.length || wantsMusic || extraTracks.length) {
     const offline = new OfflineAudioContext(channels, Math.max(1, Math.ceil(totalSeconds * sampleRate)), sampleRate);
+    // Master chain: a real compressor and a makeup gain, so the mix leaves at a sane level instead
+    // of clipping. This is the "mastering" pass, done on the actual samples.
+    const master = offline.createDynamicsCompressor();
+    master.threshold.value = -18;
+    master.knee.value = 12;
+    master.ratio.value = 3;
+    master.attack.value = 0.004;
+    master.release.value = 0.2;
+    const makeup = offline.createGain();
+    makeup.gain.value = Number(opts.audio && opts.audio.makeupGain) || 1.25;
+    master.connect(makeup);
+    makeup.connect(offline.destination);
     let sceneStart = 0;
+    const voiceWindows = [];
     for (const scene of usable) {
       const speed = Math.max(0.25, Math.min(4, Number(scene.speed) || 1));
       const clipDur = (Number(scene.duration) || 4) / speed;
@@ -569,8 +582,10 @@ export async function exportProjectMp4(scenes, opts = {}) {
           const buffer = await fetchAudioBuffer(offline, scene.voiceUrl);
           const src = offline.createBufferSource();
           src.buffer = buffer;
-          src.connect(offline.destination);
-          src.start(Math.min(sceneStart, totalSeconds));
+          src.connect(master);
+          const at = Math.min(sceneStart, totalSeconds);
+          src.start(at);
+          voiceWindows.push({ start: at, end: Math.min(totalSeconds, at + (buffer.duration || clipDur)) });
           audioReport.voices += 1;
         } catch {
           audioReport.failed.push(scene.voiceUrl);
@@ -585,10 +600,34 @@ export async function exportProjectMp4(scenes, opts = {}) {
         src.buffer = buffer;
         src.loop = track.loop !== false;
         const gain = offline.createGain();
-        gain.gain.value = Number.isFinite(track.volume) ? track.volume : 0.18;
+        const baseVolume = Number.isFinite(track.volume) ? track.volume : 0.18;
+        const trackStart = Math.max(0, Number(track.start) || 0);
+        const fadeIn = Math.max(0, Number(track.fadeIn) || 0);
+        const fadeOut = Math.max(0, Number(track.fadeOut) || 0);
+        // Fades and ducking are real gain automation on the sample timeline.
+        gain.gain.setValueAtTime(fadeIn > 0 ? 0.0001 : baseVolume, trackStart);
+        if (fadeIn > 0) gain.gain.linearRampToValueAtTime(baseVolume, trackStart + fadeIn);
+        if (fadeOut > 0) {
+          const end = Math.max(trackStart + fadeIn, totalSeconds);
+          gain.gain.setValueAtTime(baseVolume, Math.max(trackStart, end - fadeOut));
+          gain.gain.linearRampToValueAtTime(0.0001, end);
+        }
+        if (track.duck !== false && voiceWindows.length) {
+          const dip = baseVolume * 0.35;
+          for (const win of voiceWindows) {
+            if (win.end <= trackStart) continue;
+            const dipStart = Math.max(trackStart, win.start - 0.12);
+            const dipEnd = Math.min(totalSeconds, win.end + 0.18);
+            gain.gain.setValueAtTime(baseVolume, Math.max(trackStart, dipStart - 0.001));
+            gain.gain.linearRampToValueAtTime(dip, dipStart + 0.12);
+            gain.gain.setValueAtTime(dip, Math.max(dipStart + 0.12, dipEnd - 0.12));
+            gain.gain.linearRampToValueAtTime(baseVolume, dipEnd);
+          }
+          audioReport.ducked = true;
+        }
         src.connect(gain);
-        gain.connect(offline.destination);
-        src.start(Math.max(0, Number(track.start) || 0));
+        gain.connect(master);
+        src.start(trackStart);
         audioReport.tracks += 1;
       } catch {
         audioReport.failed.push(track.url);
@@ -603,7 +642,7 @@ export async function exportProjectMp4(scenes, opts = {}) {
         const gain = offline.createGain();
         gain.gain.value = opts.audio.musicVolume ?? 0.18;
         src.connect(gain);
-        gain.connect(offline.destination);
+        gain.connect(master);
         src.start(0);
         audioReport.music = true;
       } catch {

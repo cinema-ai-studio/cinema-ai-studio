@@ -68,6 +68,7 @@ export async function renderDubbing(ctx) {
           <button class="btn" id="dub-translate">${esc(L('ترجمي السطور', 'Translate the lines'))}</button>
           <button class="btn primary" id="dub-synth">${esc(L('ولّدي الأصوات', 'Generate the voices'))}</button>
           <button class="btn" id="dub-srt">${esc(L('نزّلي الترجمة SRT', 'Download the subtitles (SRT)'))}</button>
+          <button class="btn" id="dub-to-timeline">${esc(L('حطي السطور على الخط الزمني', 'Put the lines on the timeline'))}</button>
         </div>
         <div class="muted" id="dub-status" style="font-size:12.5px;margin-top:8px"></div>
       </div>
@@ -84,6 +85,7 @@ export async function renderDubbing(ctx) {
   const linesEl = view.querySelector('#dub-lines');
   const totalEl = view.querySelector('#dub-total');
   let lines = [];
+  const synthesized = []; // { index, url, seconds, speaker }
 
   const speeds = new Map(); // speaker -> playback rate
 
@@ -168,6 +170,7 @@ export async function renderDubbing(ctx) {
           setTimeout(() => resolve(0), 4000);
         });
         const outSeconds = seconds / rate;
+        synthesized[i] = { index: i, url: res.audioUrl, seconds: outSeconds, speaker: line.speaker };
         const lenEl = linesEl.querySelector(`[data-len="${i}"]`);
         if (lenEl) lenEl.textContent = `${outSeconds.toFixed(1)}s`;
         total += outSeconds;
@@ -177,6 +180,52 @@ export async function renderDubbing(ctx) {
         statusEl.textContent = `${L('وقف عند السطر', 'Stopped at line')} ${i + 1}: ${err.message || err}`;
         break;
       }
+    }
+  };
+
+  view.querySelector('#dub-to-timeline').onclick = async () => {
+    const ready = synthesized.filter(Boolean);
+    if (!ready.length) {
+      statusEl.textContent = L('ولّدي الأصوات الأول.', 'Generate the voices first.');
+      return;
+    }
+    const projectId = ctx.route.id;
+    if (!projectId) {
+      statusEl.textContent = L('افتحي الصفحة من داخل مشروع.', 'Open this page from inside a project.');
+      return;
+    }
+    statusEl.textContent = L('بنحفظ السطور على الخط الزمني…', 'Saving the lines onto the timeline…');
+    try {
+      const data = await api.get(`/api/projects/${projectId}`);
+      const settings = data.project.settings || {};
+      const timeline = settings.timeline && Array.isArray(settings.timeline.tracks) && settings.timeline.tracks.length
+        ? settings.timeline
+        : { tracks: [{ id: 'trk_video', kind: 'video', name: 'Video', clips: [] }, { id: 'trk_text', kind: 'text', name: 'Text', clips: [] }, { id: 'trk_audio', kind: 'audio', name: 'Audio', clips: [] }] };
+      let audioLane = timeline.tracks.find((t) => t.kind === 'audio');
+      if (!audioLane) {
+        audioLane = { id: `trk_${Math.random().toString(36).slice(2, 9)}`, kind: 'audio', name: 'Audio', clips: [] };
+        timeline.tracks.push(audioLane);
+      }
+      // each line starts where the previous one ended, so the dialogue plays in order
+      let cursor = 0;
+      for (const line of ready) {
+        audioLane.clips.push({
+          id: `clip_${Math.random().toString(36).slice(2, 9)}`,
+          label: `دبلجة ${line.speaker}`,
+          start: Math.round(cursor * 10) / 10,
+          duration: Math.round(line.seconds * 10) / 10,
+          url: line.url,
+          volume: 1,
+          duck: false,
+          loop: false,
+        });
+        cursor += line.seconds;
+      }
+      settings.timeline = timeline;
+      await api.put(`/api/projects/${projectId}`, { settings });
+      statusEl.textContent = `${L('اتحفظت', 'Saved')} ${ready.length} ${L('سطر على الخط الزمني', 'lines on the timeline')} · ${cursor.toFixed(1)}s`;
+    } catch (err) {
+      statusEl.textContent = `${L('الحفظ فشل', 'Saving failed')}: ${err.message || err}`;
     }
   };
 

@@ -1,0 +1,14 @@
+// The Supabase Edge Function is a copy of worker/app.js with Deno-friendly imports.
+// Keep them identical by generating the copy here instead of editing both by hand.
+import fs from 'node:fs';
+
+const SRC = 'worker/app.js';
+const OUT = 'supabase/functions/app/app-edge.js';
+
+let code = fs.readFileSync(SRC, 'utf8');
+code = code
+  .replace("from 'hono'", "from 'npm:hono@4'")
+  .replace("from 'hono/cookie'", "from 'npm:hono@4/cookie'")
+  .replace(/from '\.\.\/server\//g, "from '../../../server/");
+fs.writeFileSync(OUT, code);
+console.log(`edge function synced from ${SRC}`);

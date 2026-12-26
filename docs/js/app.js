@@ -1,15 +1,16 @@
-import { api, ApiError } from './api.js?v=my4gev0l';
-import { setLocale, t, getLocale } from './i18n.js?v=my4gev0l';
-import { icons, esc, initials, toast } from './ui.js?v=my4gev0l';
-import { renderAuth } from './views/auth.js?v=my4gev0l';
-import { renderDashboard } from './views/dashboard.js?v=my4gev0l';
-import { renderStudio } from './views/studio.js?v=my4gev0l';
-import { renderTemplates } from './views/templates.js?v=my4gev0l';
-import { renderSettings } from './views/settings.js?v=my4gev0l';
-import { renderPlans } from './views/plans.js?v=my4gev0l';
-import { renderVfx } from './views/vfx.js?v=my4gev0l';
-import { renderTimeline } from './views/timeline.js?v=my4gev0l';
-import { renderDubbing } from './views/dubbing.js?v=my4gev0l';
+import { api, ApiError } from './api.js?v=my4gl0t3';
+import { setLocale, t, getLocale } from './i18n.js?v=my4gl0t3';
+import { icons, esc, initials, toast } from './ui.js?v=my4gl0t3';
+import { renderAuth } from './views/auth.js?v=my4gl0t3';
+import { renderDashboard } from './views/dashboard.js?v=my4gl0t3';
+import { renderStudio } from './views/studio.js?v=my4gl0t3';
+import { renderTemplates } from './views/templates.js?v=my4gl0t3';
+import { renderSettings } from './views/settings.js?v=my4gl0t3';
+import { renderPlans } from './views/plans.js?v=my4gl0t3';
+import { renderVfx } from './views/vfx.js?v=my4gl0t3';
+import { renderTimeline } from './views/timeline.js?v=my4gl0t3';
+import { renderDubbing } from './views/dubbing.js?v=my4gl0t3';
+import { renderSound } from './views/sound.js?v=my4gl0t3';
 
 export const state = {
   me: null,
@@ -66,6 +67,7 @@ const NAV = [
   { id: 'vfx', icon: icons.studio || icons.templates, path: '/vfx' },
   { id: 'timeline', icon: icons.templates, path: '/timeline' },
   { id: 'dubbing', icon: icons.studio || icons.templates, path: '/dubbing' },
+  { id: 'sound', icon: icons.studio || icons.templates, path: '/sound' },
   { id: 'settings', icon: icons.settings, path: '/settings' },
   { id: 'plans', icon: icons.plans, path: '/plans' },
 ];
@@ -221,6 +223,7 @@ async function render() {
     else if (route.name === 'vfx') await renderVfx(ctx);
     else if (route.name === 'timeline') await renderTimeline(ctx);
     else if (route.name === 'dubbing') await renderDubbing(ctx);
+    else if (route.name === 'sound') await renderSound(ctx);
     else if (route.name === 'studio') await renderStudio(ctx);
     else navigate('/dashboard');
   } catch (err) {

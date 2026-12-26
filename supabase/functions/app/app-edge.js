@@ -581,6 +581,88 @@ app.post('/api/voiceover', async (c) => {
   return json(c, { job: { id: newId('job_'), status: 'succeeded' }, audioUrl });
 });
 
+// Dubbing studio: one engine voice, real per-line synthesis, real translation.
+// There is no voice cloning here and there will not be: engine voices only.
+async function translateDubText(text, target) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 25000);
+  try {
+    const res = await fetch('https://text.pollinations.ai/openai', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: 'openai',
+        messages: [
+          {
+            role: 'system',
+            content: `Translate the user text to ${target === 'en' ? 'English' : 'Arabic'}. Keep the meaning and the spoken register. Reply with the translation only, no quotes, no explanation.`,
+          },
+          { role: 'user', content: text },
+        ],
+        max_tokens: 400,
+      }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (res.status === 429 || res.status === 402) return { busy: true };
+    if (!res.ok) return { failed: true };
+    const body = await res.json();
+    const out = body?.choices?.[0]?.message?.content;
+    if (!out) return { failed: true };
+    return { text: String(out).trim().replace(/^["']|["']$/g, '') };
+  } catch {
+    clearTimeout(timer);
+    return { failed: true };
+  }
+}
+
+app.post('/api/dub/translate', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  const { text, target } = await c.req.json().catch(() => ({}));
+  const script = String(text || '').trim();
+  if (!script) return err(c, 400, 'TEXT_REQUIRED', 'There is no text to translate.');
+  const out = await translateDubText(script.slice(0, 1200), target === 'en' ? 'en' : 'ar');
+  if (out.busy) {
+    return err(c, 429, 'FREE_LIMIT', 'The free text service allows one request every 45 seconds. Try this line again in a moment.');
+  }
+  if (out.failed || !out.text) return err(c, 502, 'TRANSLATION_FAILED', 'The free translation service did not answer. Nothing was charged.');
+  return json(c, { text: out.text });
+});
+
+app.post('/api/dub/synthesize', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  const { text, lang } = await c.req.json().catch(() => ({}));
+  const script = String(text || '').trim();
+  if (!script) return err(c, 400, 'TEXT_REQUIRED', 'There is no text to speak.');
+  if (script.length > 190) return err(c, 400, 'TEXT_TOO_LONG', 'A dub line has to be 190 characters or fewer; split it into two lines.');
+  if (user.credits < 1) return err(c, 402, 'INSUFFICIENT_CREDITS', 'A dub line costs 1 credit.');
+  const tl = String(lang || 'ar').startsWith('en') ? 'en' : 'ar';
+  const url = new URL('https://translate.google.com/translate_tts');
+  url.searchParams.set('ie', 'UTF-8');
+  url.searchParams.set('q', script);
+  url.searchParams.set('tl', tl);
+  url.searchParams.set('client', 'tw-ob');
+  const res = await fetch(url.toString(), {
+    headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124 Safari/537.36', Referer: 'https://translate.google.com/' },
+  });
+  if (!res.ok) return err(c, 502, 'TTS_FAILED', `The free voice service answered HTTP ${res.status}. Nothing was charged.`);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes.length < 500) return err(c, 502, 'TTS_FAILED', 'The voice service returned an empty clip. Nothing was charged.');
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+  const mediaId = newId('med_');
+  await run(c.env, 'INSERT INTO media (id, user_id, kind, mime, b64, created_at) VALUES (?,?,?,?,?,?)', [
+    mediaId, user.id, 'voice', 'audio/mpeg', btoa(binary), nowIso(),
+  ]);
+  await run(c.env, 'UPDATE users SET credits = credits - 1 WHERE id = ?', [user.id]);
+  await run(c.env, 'INSERT INTO credit_ledger (id, user_id, delta, reason, job_id, created_at) VALUES (?,?,?,?,?,?)', [
+    newId('led_'), user.id, -1, 'dub-line', null, nowIso(),
+  ]);
+  return json(c, { audioUrl: mediaUrl(c, mediaId), lang: tl, bytes: bytes.length });
+});
+
 app.post('/api/music', async (c) => {
   const user = await requireUser(c);
   if (!user) return;
