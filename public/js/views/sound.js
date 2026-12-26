@@ -79,6 +79,21 @@ export async function renderSound(ctx) {
       </div>
 
       <div class="card">
+        <div class="card-head"><h3>${esc(L('المؤثرات الصوتية', 'Sound effects'))}</h3></div>
+        <p class="muted" style="font-size:12.5px;margin:0 0 8px">
+          ${esc(L(
+            'المؤثرات دي مولّدة صوتيًا (سينث) مش تسجيلات حقيقية: ووش عند كل انتقال، إمباكت في البداية، رايزر قبل النهاية، درون تحت الفيلم، وشيم في الآخر.',
+            'These effects are synthesized, not recorded: a whoosh at every transition, an impact at the opening, a riser before the end, a low drone under the film and a chime at the close.',
+          ))}
+        </p>
+        <div id="sound-sfx" class="stack" style="gap:6px"></div>
+        <label style="font-size:12.5px;display:flex;gap:6px;align-items:center;margin-top:8px">
+          ${esc(L('مستوى المؤثرات', 'Effects level'))}
+          <input type="range" id="sound-sfx-volume" min="0.05" max="0.8" step="0.01" value="0.35" />
+        </label>
+      </div>
+
+      <div class="card">
         <div class="card-head"><h3>${esc(L('مطابقة المشاهد', 'Scene matching'))}</h3></div>
         <div id="sound-scenes" class="stack" style="gap:6px"></div>
         <p class="muted" style="font-size:12px;margin:8px 0 0">
