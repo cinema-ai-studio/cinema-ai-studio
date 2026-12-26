@@ -16,6 +16,15 @@ const LIBRARY = [
   { file: 'Fantasy_Choir_1.mp3', name: 'Fantasy Choir 1', mood: 'calm', keywords: ['فكرة', 'حل', 'بداية', 'calm', 'idea', 'start'] },
 ];
 
+// Synthesized effects, generated with ffmpeg: real audio, but not recordings. Said plainly on the page.
+const SFX = [
+  { file: 'whoosh.mp3', name: 'Whoosh', role: 'transition', seconds: 1.2 },
+  { file: 'impact.mp3', name: 'Impact', role: 'opening', seconds: 1.0 },
+  { file: 'riser.mp3', name: 'Riser', role: 'build', seconds: 2.0 },
+  { file: 'drone.mp3', name: 'Low drone', role: 'bed', seconds: 4.0 },
+  { file: 'chime.mp3', name: 'Chime', role: 'closing', seconds: 1.5 },
+];
+
 const MOOD_LABEL = {
   drama: { ar: 'درامي', en: 'Dramatic' },
   action: { ar: 'أكشن', en: 'Action' },
@@ -116,6 +125,14 @@ export async function renderSound(ctx) {
       <audio controls preload="none" src="audio/${esc(track.file)}" style="height:32px;flex:1;min-width:220px"></audio>
     </div>`).join('');
 
+  const sfxEl = view.querySelector('#sound-sfx');
+  sfxEl.innerHTML = SFX.map((fx) => `
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <b style="font-size:12.5px;min-width:110px">${esc(fx.name)}</b>
+      <span class="pill">${esc(fx.role)}</span>
+      <audio controls preload="none" src="audio/sfx/${esc(fx.file)}" style="height:30px;flex:1;min-width:180px"></audio>
+    </div>`).join('');
+
   const scenesEl = view.querySelector('#sound-scenes');
   const chosen = matches.map((m) => m.track.file);
   const renderScenes = () => {
@@ -163,6 +180,25 @@ export async function renderSound(ctx) {
       cursor += (Number(scene.duration) || 4) / (Number(scene.speed) || 1);
     });
     if (beds.length) beds[beds.length - 1].fadeOut = fadeOut;
+
+    // effects, placed on the actual scene boundaries of this film
+    const sfxVolume = Number(view.querySelector('#sound-sfx-volume').value) || 0.35;
+    const boundaries = [];
+    let acc = 0;
+    usable.forEach((scene) => {
+      boundaries.push(acc);
+      acc += (Number(scene.duration) || 4) / (Number(scene.speed) || 1);
+    });
+    const totalSeconds = acc;
+    const fxAt = (file, start, volume) => {
+      if (start < 0 || start >= totalSeconds) return;
+      beds.push({ url: `audio/sfx/${file}`, start: Math.round(start * 10) / 10, volume, loop: false, duck: false, fadeIn: 0, fadeOut: 0 });
+    };
+    fxAt('impact.mp3', 0, sfxVolume);
+    boundaries.slice(1).forEach((at) => fxAt('whoosh.mp3', at - 0.4, sfxVolume * 0.8));
+    fxAt('riser.mp3', Math.max(0, totalSeconds - 2.2), sfxVolume * 0.7);
+    fxAt('chime.mp3', Math.max(0, totalSeconds - 1.4), sfxVolume * 0.6);
+    fxAt('drone.mp3', 0, sfxVolume * 0.25);
 
     const aspect = String(project.aspect || '9:16');
     const sizes = { '9:16': [720, 1280], '16:9': [1280, 720], '1:1': [1080, 1080], '4:5': [864, 1080] };
