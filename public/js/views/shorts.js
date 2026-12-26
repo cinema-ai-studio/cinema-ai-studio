@@ -89,6 +89,43 @@ export async function renderShorts(ctx) {
   const listEl = view.querySelector('#shorts-list');
   const countEl = view.querySelector('#shorts-count');
 
+  const updateTitles = () => {
+  // titles and descriptions, written from the text she supplied — not invented from the video
+  const supplied = String(textEl.value || '').trim();
+  const firstLine = (supplied.split(/[.!؟\n]/)[0] || '').trim();
+  const tags = L('#فيديو #تسويق #محتوى', '#video #marketing #content');
+  const titleEl = document.getElementById('shorts-titles');
+  if (titleEl) {
+    const title = firstLine ? firstLine.slice(0, 60) : L('شورت من الفيديو', 'A short from the video');
+    titleEl.innerHTML = `
+      <div style="margin-top:6px">
+        <b style="font-size:12.5px">${esc(L('العنوان', 'Title'))}</b>
+        <div style="display:flex;gap:6px;align-items:center;margin-top:4px">
+          <input class="input" readonly value="${esc(title)}" style="flex:1" />
+          <button class="btn" data-copy="${esc(title)}">${esc(L('انسخي', 'Copy'))}</button>
+        </div>
+        <b style="font-size:12.5px;display:block;margin-top:8px">${esc(L('الوصف', 'Description'))}</b>
+        <div style="display:flex;gap:6px;align-items:center;margin-top:4px">
+          <textarea class="input" readonly rows="3" style="flex:1;font-family:inherit">${esc((supplied || title) + '\n' + tags)}</textarea>
+          <button class="btn" data-copy="${esc((supplied || title) + ' ' + tags)}">${esc(L('انسخي', 'Copy'))}</button>
+        </div>
+        <p class="muted" style="font-size:12px;margin:6px 0 0">${esc(L('العنوان والوصف مكتوبين من النص اللي انتي كتبتيه، مش من تحليل الفيديو.', 'The title and description are written from the text you supplied, not from analysing the video.'))}</p>
+      </div>`;
+    titleEl.querySelectorAll('[data-copy]').forEach((btn) => {
+      btn.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(btn.dataset.copy);
+          btn.textContent = L('اتنسخ', 'Copied');
+        } catch {
+          btn.textContent = L('النسخ مرفوض', 'Copy blocked');
+        }
+      };
+    });
+  }
+  };
+
+  textEl.addEventListener('input', updateTitles);
+
   fileInput.onchange = async () => {
     const file = fileInput.files && fileInput.files[0];
     if (!file) return;
@@ -277,39 +314,7 @@ export async function renderShorts(ctx) {
       };
     });
 
-    // titles and descriptions, written from the text she supplied — not invented from the video
-    const supplied = String(textEl.value || '').trim();
-    const firstLine = (supplied.split(/[.!؟\n]/)[0] || '').trim();
-    const tags = L('#فيديو #تسويق #محتوى', '#video #marketing #content');
-    const titleEl = document.getElementById('shorts-titles');
-    if (titleEl) {
-      const title = firstLine ? firstLine.slice(0, 60) : L('شورت من الفيديو', 'A short from the video');
-      titleEl.innerHTML = `
-        <div style="margin-top:6px">
-          <b style="font-size:12.5px">${esc(L('العنوان', 'Title'))}</b>
-          <div style="display:flex;gap:6px;align-items:center;margin-top:4px">
-            <input class="input" readonly value="${esc(title)}" style="flex:1" />
-            <button class="btn" data-copy="${esc(title)}">${esc(L('انسخي', 'Copy'))}</button>
-          </div>
-          <b style="font-size:12.5px;display:block;margin-top:8px">${esc(L('الوصف', 'Description'))}</b>
-          <div style="display:flex;gap:6px;align-items:center;margin-top:4px">
-            <textarea class="input" readonly rows="3" style="flex:1;font-family:inherit">${esc((supplied || title) + '\n' + tags)}</textarea>
-            <button class="btn" data-copy="${esc((supplied || title) + ' ' + tags)}">${esc(L('انسخي', 'Copy'))}</button>
-          </div>
-          <p class="muted" style="font-size:12px;margin:6px 0 0">${esc(L('العنوان والوصف مكتوبين من النص اللي انتي كتبتيه، مش من تحليل الفيديو.', 'The title and description are written from the text you supplied, not from analysing the video.'))}</p>
-        </div>`;
-      titleEl.querySelectorAll('[data-copy]').forEach((btn) => {
-        btn.onclick = async () => {
-          try {
-            await navigator.clipboard.writeText(btn.dataset.copy);
-            btn.textContent = L('اتنسخ', 'Copied');
-          } catch {
-            btn.textContent = L('النسخ مرفوض', 'Copy blocked');
-          }
-        };
-      });
-    }
-
+    updateTitles();
     statusEl.textContent += ` · ${L('التقدير بيعتمد على الصورة والصوت، مش على فهم الكلام.', 'The score uses picture and sound, not an understanding of the speech.')}`;
   };
 
