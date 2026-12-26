@@ -651,6 +651,36 @@ export async function exportProjectMp4(scenes, opts = {}) {
     }
 
     const mixed = await offline.startRendering();
+    // Measure the mix that goes into the file, window by window. "A track is in the file" is not a
+    // level; these are the actual samples the encoder is handed.
+    const mixedLeft = mixed.getChannelData(0);
+    const levelBetween = (fromSec, toSec) => {
+      const a = Math.max(0, Math.floor(fromSec * sampleRate));
+      const b = Math.min(mixedLeft.length, Math.ceil(toSec * sampleRate));
+      if (b <= a) return null;
+      let sum = 0;
+      let peak = 0;
+      for (let i = a; i < b; i += 1) {
+        const v = mixedLeft[i];
+        sum += v * v;
+        if (Math.abs(v) > peak) peak = Math.abs(v);
+      }
+      const rms = Math.sqrt(sum / (b - a));
+      const toDb = (x) => (x > 0 ? Math.round(20 * Math.log10(x) * 10) / 10 : null);
+      return { from: Math.round(fromSec * 10) / 10, to: Math.round(toSec * 10) / 10, rmsDb: toDb(rms), peakDb: toDb(peak) };
+    };
+    audioReport.overall = levelBetween(0, totalSeconds);
+    audioReport.voiceLevels = voiceWindows.map((win) => levelBetween(win.start, win.end)).filter(Boolean);
+    const musicOnly = [];
+    let cursorSec = 0;
+    for (const win of voiceWindows) {
+      if (win.start > cursorSec) musicOnly.push(levelBetween(cursorSec, win.start));
+      cursorSec = Math.max(cursorSec, win.end);
+    }
+    if (cursorSec < totalSeconds) musicOnly.push(levelBetween(cursorSec, totalSeconds));
+    const valid = musicOnly.filter(Boolean);
+    audioReport.musicOnlyLevels = valid;
+    audioReport.musicOnlyRmsDb = valid.length ? Math.round((valid.reduce((acc, w) => acc + (w.rmsDb || -99), 0) / valid.length) * 10) / 10 : null;
     onProgress({ phase: 'audio', percent: 85 });
 
     const audioEncoder = new AudioEncoder({
