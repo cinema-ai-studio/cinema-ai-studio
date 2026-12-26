@@ -1208,6 +1208,87 @@ function characterBlock(profile) {
   return body ? `the same character in every shot: ${body}` : '';
 }
 
+// ---------------------------------------------------------------- animation (Agnes image-to-video)
+
+// The free Agnes tier runs one clip at a time: a second concurrent submit answers 429 "rate limit for
+// free users", and a full shared queue answers 503 video_queue_full. Both are waits, not failures, so
+// every animation goes through the jobs table and the worker in tick() submits exactly one at a time.
+const CAMERA_PHRASES = {
+  static: 'locked-off static camera, no camera movement',
+  push_in: 'slow camera push-in toward the character',
+  pull_out: 'slow camera pull-out revealing the scene',
+  pan: 'smooth horizontal camera pan',
+  orbit: 'camera orbits slowly around the character',
+  handheld: 'gentle handheld camera drift',
+};
+
+function motionPrompt(base, camera) {
+  const move = CAMERA_PHRASES[camera] || CAMERA_PHRASES.static;
+  const clean = String(base || '').trim();
+  return `${clean || 'the character breathes, blinks and moves naturally'}. ${move}. Keep the face, hairstyle, clothing and colours identical to the reference image.`;
+}
+
+app.post('/api/animate', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
+  const body = await c.req.json().catch(() => ({}));
+  const project = await get(c.env, 'SELECT * FROM projects WHERE id = ? AND user_id = ?', [String(body.projectId || ''), user.id]);
+  if (!project) return err(c, 404, 'NOT_FOUND', 'Project not found.');
+  const scenes = JSON.parse(project.scenes || '[]');
+  const idx = scenes.findIndex((s) => s.id === body.sceneId);
+  if (idx === -1) return err(c, 404, 'SCENE_NOT_FOUND', 'Scene not found in this project.');
+  const scene = scenes[idx];
+  let imageUrl = String(body.imageUrl || scene.imageUrl || '').trim();
+  if (!imageUrl && scene.imageAssetId) {
+    const asset = await get(c.env, 'SELECT * FROM assets WHERE id = ? AND user_id = ?', [scene.imageAssetId, user.id]);
+    if (asset) imageUrl = asset.url || '';
+  }
+  if (!imageUrl) imageUrl = JSON.parse(project.settings || '{}').characterRefUrl || '';
+  if (!/^https?:\/\//.test(imageUrl)) {
+    return err(c, 400, 'IMAGE_REQUIRED', 'The animation starts from a still: upload or pick a character image first.');
+  }
+  const seconds = Math.min(12, Math.max(4, Math.round(Number(body.seconds) || 4)));
+  const camera = String(body.camera || scene.camera || 'static');
+  const prompt = motionPrompt(body.prompt || scene.motionPrompt, camera);
+  const ts = nowIso();
+  const jobId = newId('job_');
+  const request = { prompt, duration: seconds, aspect: project.aspect || '16:9', mode: 'image2video', imageUrl, camera, sceneId: scene.id };
+  await run(c.env, 'INSERT INTO jobs (id, user_id, project_id, scene_id, type, provider, status, progress, request, result, credits_cost, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', [
+    jobId, user.id, project.id, scene.id, 'video', 'agnes_video', 'queued', 1, JSON.stringify(request), '{}', 0, ts, ts,
+  ]);
+  scenes[idx] = {
+    ...scene, status: 'queued', motionPrompt: String(body.prompt || scene.motionPrompt || ''), camera,
+    animation: { jobId, status: 'queued', seconds, camera, imageUrl, prompt, startedAt: ts },
+  };
+  await run(c.env, 'UPDATE projects SET scenes = ?, updated_at = ? WHERE id = ?', [JSON.stringify(scenes), ts, project.id]);
+  await tick(c.env).catch(() => {});
+  return json(c, { taskId: jobId, status: 'queued', seconds, prompt });
+});
+
+app.get('/api/animate/:taskId', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
+  await tick(c.env).catch(() => {});
+  const job = await get(c.env, 'SELECT * FROM jobs WHERE id = ? AND user_id = ?', [c.req.param('taskId'), user.id]);
+  if (!job) return err(c, 404, 'NOT_FOUND', 'Task not found.');
+  const project = await get(c.env, 'SELECT * FROM projects WHERE id = ?', [job.project_id]);
+  const scenes = JSON.parse((project && project.scenes) || '[]');
+  const scene = scenes.find((s) => s.id === job.scene_id) || null;
+  const status = job.status === 'succeeded' ? 'completed'
+    : job.status === 'running' ? 'running'
+      : job.status === 'queued' ? 'queued'
+        : job.status === 'canceled' ? 'canceled' : 'failed';
+  let retryInSeconds = null;
+  try {
+    const retryAt = JSON.parse(job.request || '{}').retryAt;
+    if (retryAt) retryInSeconds = Math.max(0, Math.round((Date.parse(retryAt) - Date.now()) / 1000));
+  } catch { retryInSeconds = null; }
+  return json(c, {
+    status, progress: job.progress || 0, url: status === 'completed' ? ((scene && scene.videoUrl) || null) : null,
+    sceneId: job.scene_id, error: job.error || null, errorCode: job.error_code || null, retryInSeconds,
+  });
+});
+
 app.get('/api/characters', async (c) => {
   const user = await requireUser(c);
   if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
@@ -1864,16 +1945,34 @@ async function refund(env, job, reason) {
 
 async function tick(env) {
   try {
-    const queued = await all(env, "SELECT * FROM jobs WHERE status = 'queued' AND type = 'video' ORDER BY created_at ASC LIMIT 2", []);
+    // One Agnes clip at a time: the free tier rejects a second concurrent submit with 429. The rest of
+    // the queue waits in the database, so a long run can stop and pick up where it left off.
+    const agnesRunning = await get(env, "SELECT count(*) AS n FROM jobs WHERE status = 'running' AND provider = 'agnes_video'", []).catch(() => null);
+    let agnesFree = Number((agnesRunning && agnesRunning.n) || 0) === 0;
+    const queued = await all(env, "SELECT * FROM jobs WHERE status = 'queued' AND type = 'video' ORDER BY created_at ASC LIMIT 4", []);
     for (const job of queued) {
-      const row = await get(env, 'SELECT * FROM provider_configs WHERE user_id = ? AND provider = ?', [job.user_id, job.provider]);
-      if (!row) {
-        await refund(env, job, 'refund: provider removed');
-        await markSceneFailed(env, job);
-        await finish(env, job, { status: 'failed', error_code: 'PROVIDER_NOT_CONNECTED', error: 'The provider was disconnected before the job finished.' });
-        continue;
+      let config = null;
+      if (job.provider === 'agnes_video') {
+        if (!agnesFree) continue;
+        const req0 = JSON.parse(job.request || '{}');
+        if (req0.retryAt && Date.parse(req0.retryAt) > Date.now()) continue;
+        if (!env.AGNES_API_KEY) {
+          await markSceneFailed(env, job);
+          await finish(env, job, { status: 'failed', error_code: 'NO_KEY', error: 'The animation provider key is not set on this server.' });
+          continue;
+        }
+        config = { apiKey: env.AGNES_API_KEY, model: 'agnes-video-2.5-flash' };
+        agnesFree = false;
+      } else {
+        const row = await get(env, 'SELECT * FROM provider_configs WHERE user_id = ? AND provider = ?', [job.user_id, job.provider]);
+        if (!row) {
+          await refund(env, job, 'refund: provider removed');
+          await markSceneFailed(env, job);
+          await finish(env, job, { status: 'failed', error_code: 'PROVIDER_NOT_CONNECTED', error: 'The provider was disconnected before the job finished.' });
+          continue;
+        }
+        config = (await decryptJson(row.config_enc, secret(env))) || {};
       }
-      const config = (await decryptJson(row.config_enc, secret(env))) || {};
       const entry = catalogEntry(job.provider);
       try {
         const submitted = await entry.adapter.submit(config, JSON.parse(job.request || '{}'));
@@ -1882,6 +1981,16 @@ async function tick(env) {
           result: JSON.stringify({ meta: submitted.meta || {} }),
         });
       } catch (e) {
+        if (e.code === 'PROVIDER_QUEUE_FULL' || e.code === 'PROVIDER_RATE_LIMITED') {
+          const wait = Number((e.detail && e.detail.retryAfter) || (e.code === 'PROVIDER_RATE_LIMITED' ? 60 : 25));
+          const req0 = JSON.parse(job.request || '{}');
+          await finish(env, job, {
+            status: 'queued', progress: 1, error_code: e.code,
+            error: `${e.message} Retrying in ${wait}s.`,
+            request: JSON.stringify({ ...req0, retryAt: new Date(Date.now() + wait * 1000).toISOString(), attempts: (req0.attempts || 0) + 1 }),
+          });
+          continue;
+        }
         await refund(env, job, 'refund: submit failed');
         await markSceneFailed(env, job);
         await finish(env, job, { status: 'failed', error_code: e.code || 'PROVIDER_SUBMIT_FAILED', error: e.message || 'The provider rejected the request.' });

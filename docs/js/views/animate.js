@@ -1,0 +1,266 @@
+// AI Cartoon Animation Engine: the animation section of the studio, on its own page.
+// A still (a character reference or a scene image) becomes a real clip through the free Agnes
+// image-to-video model: the still is the literal first frame, so the face, clothes and colours stay.
+// What the model really does is body, hands, head, eyes, blinks, expressions, movement inside the
+// background, and camera movement. Hair and clothes move as part of the motion but are not controlled
+// on their own, and lip sync needs a paid provider, so that row is labelled and locked instead of faked.
+
+import { api } from '../api.js?v=my51vpw5';
+import { esc } from '../ui.js?v=my51vpw5';
+import { getLocale } from '../i18n.js?v=my51vpw5';
+
+const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
+
+const CAMERAS = [
+  { id: 'static', ar: 'ثابتة', en: 'Static' },
+  { id: 'push_in', ar: 'تقريب', en: 'Push in' },
+  { id: 'pull_out', ar: 'ابتعاد', en: 'Pull out' },
+  { id: 'pan', ar: 'تحريك أفقي', en: 'Pan' },
+  { id: 'orbit', ar: 'لف حول الشخصية', en: 'Orbit' },
+  { id: 'handheld', ar: 'محمولة باليد', en: 'Handheld' },
+];
+
+const DURATIONS = [4, 6, 8];
+
+const STATUS = {
+  draft: { ar: 'لسه متحركش', en: 'Not animated', color: '#8b8b9a' },
+  queued: { ar: 'في الطابور', en: 'Queued', color: '#ffcc66' },
+  running: { ar: 'بيتولّد', en: 'Generating', color: '#7fb8ff' },
+  ready: { ar: 'جاهز', en: 'Ready', color: '#7ee2a8' },
+  failed: { ar: 'فشل', en: 'Failed', color: '#ff8f8f' },
+};
+
+function chip(status, progress) {
+  const s = STATUS[status] || STATUS.draft;
+  const label = L(s.ar, s.en);
+  const extra = status === 'running' && progress ? ` ${progress}%` : '';
+  return `<span class="tag" style="border-color:${s.color};color:${s.color}">${esc(label + extra)}</span>`;
+}
+
+export async function renderAnimate(ctx) {
+  const { view, route } = ctx;
+  const projectsData = await api.get('/api/projects');
+  const projects = (projectsData.projects || []).filter((p) => (p.scenes || []).length);
+  const wanted = route.id || new URLSearchParams((location.hash.split('?')[1] || '')).get('project');
+  let projectId = wanted || projects[0]?.id || null;
+
+  view.innerHTML = `
+    <div class="page-head">
+      <div>
+        <h1>AI Cartoon Animation Engine</h1>
+        <p class="muted">${esc(L('محرك التحريك: صورة الشخصية الثابتة تبقى كليب متحرك. مش توليد فيلم جديد — ده بيحرّك مشهد موجود ويرجّعه للمشروع.',
+          'The animation engine: a character still becomes a moving clip. It animates a scene you already have and returns the clip to the project.'))}</p>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <span class="tag" style="border-color:#7ee2a8;color:#7ee2a8">${esc(L('مجاني — بدون كارت', 'Free — no card'))}</span>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:14px">
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px">
+        ${[
+          { ar: 'جسم ويد وراس', en: 'Body, hands, head' },
+          { ar: 'عين ورمش وتعبيرات', en: 'Eyes, blinks, expressions' },
+          { ar: 'حركة جوه الخلفية', en: 'Movement inside the scene' },
+          { ar: 'كاميرا وزوايا', en: 'Camera and angles' },
+        ].map((c) => `<div style="display:flex;gap:8px;align-items:center"><span style="color:#7ee2a8">✓</span><span>${esc(L(c.ar, c.en))}</span></div>`).join('')}
+        <div style="display:flex;gap:8px;align-items:center;opacity:.8"><span style="color:#ffcc66">~</span><span>${esc(L('الشعر والملابس بتتحرك مع الحركة، مش متحكم فيها لوحدها', 'Hair and clothes move with the motion, not controlled on their own'))}</span></div>
+        <div style="display:flex;gap:8px;align-items:center;opacity:.8"><span style="color:#ff8f8f">🔒</span><span>${esc(L('تحريك الفم ومزامنة الشفايف: محتاج مزوّد مدفوع', 'Lip movement and lip sync: needs a paid provider'))}</span></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:14px;display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
+      <div class="field" style="flex:1;min-width:220px;margin:0">
+        <label class="label">${esc(L('المشروع', 'Project'))}</label>
+        <select class="select" id="an-project">
+          ${projects.length ? projects.map((p) => `<option value="${esc(p.id)}" ${p.id === projectId ? 'selected' : ''}>${esc(p.title)}</option>`).join('') : `<option value="">${esc(L('مفيش مشاريع بمشاهد', 'No project with scenes yet'))}</option>`}
+        </select>
+      </div>
+      <button class="btn" id="an-queue-all">${esc(L('حرّك كل المشاهد الناقصة', 'Animate every missing scene'))}</button>
+      <button class="btn" id="an-refresh">${esc(L('تحديث', 'Refresh'))}</button>
+    </div>
+
+    <div id="an-scenes"></div>
+    <div id="an-log" class="muted" style="margin-top:10px;font-size:12px"></div>
+  `;
+
+  const scenesEl = view.querySelector('#an-scenes');
+  const logEl = view.querySelector('#an-log');
+  let project = null;
+  const pollers = new Map();
+
+  const log = (msg) => { logEl.textContent = msg; };
+
+  async function load() {
+    if (!projectId) {
+      scenesEl.innerHTML = `<div class="card"><p>${esc(L('اعملي مشروع بمشاهد الأول، وبعدها ارجعي هنا لتحريكها.', 'Create a project with scenes first, then come back here to animate them.'))}</p></div>`;
+      return;
+    }
+    const data = await api.get(`/api/projects/${projectId}`);
+    project = data.project;
+    draw();
+    // Anything still in flight resumes polling on its own after a reload.
+    (project.scenes || []).forEach((s) => {
+      if (s.animation?.jobId && (s.animation.status === 'queued' || s.animation.status === 'running')) poll(s.animation.jobId);
+    });
+  }
+
+  function sceneImage(s) {
+    return s.imageUrl || project?.settings?.characterRefUrl || null;
+  }
+
+  function draw() {
+    const scenes = project?.scenes || [];
+    if (!scenes.length) {
+      scenesEl.innerHTML = `<div class="card"><p>${esc(L('المشروع ده مفيهوش مشاهد.', 'This project has no scenes.'))}</p></div>`;
+      return;
+    }
+    scenesEl.innerHTML = `
+      <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px">
+        ${scenes.map((s, i) => {
+          const img = sceneImage(s);
+          const status = s.videoUrl ? 'ready' : (s.animation?.status === 'queued' ? 'queued' : s.animation?.status === 'running' ? 'running' : s.status === 'failed' ? 'failed' : 'draft');
+          const progress = s.animation?.progress || 0;
+          return `<div class="card" data-scene="${esc(s.id)}" style="margin:0">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+              <b>${esc(L('مشهد', 'Scene'))} ${i + 1}</b>
+              <span data-chip>${chip(status, progress)}</span>
+            </div>
+            <div style="aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center;margin-bottom:8px" data-media>
+              ${s.videoUrl
+                ? `<video src="${esc(s.videoUrl)}" controls playsinline preload="metadata" style="width:100%;height:100%;object-fit:cover"></video>`
+                : img
+                  ? `<img src="${esc(img)}" alt="" style="width:100%;height:100%;object-fit:cover;opacity:.85" />`
+                  : `<span class="muted" style="font-size:12px">${esc(L('مفيش صورة للمشهد', 'No still for this scene'))}</span>`}
+            </div>
+            <div class="field" style="margin:0 0 8px">
+              <label class="label">${esc(L('الحركة المطلوبة', 'Motion prompt'))}</label>
+              <textarea class="input" data-prompt rows="2" placeholder="${esc(L('مثال: البنت تلف راسها ناحية الكاميرا وتبتسم وشعرها يتحرك', 'e.g. the girl turns her head to the camera, smiles, her hair moves'))}">${esc(s.motionPrompt || s.prompt || '')}</textarea>
+            </div>
+            <div style="display:flex;gap:8px;margin-bottom:8px">
+              <select class="select" data-camera style="flex:1">
+                ${CAMERAS.map((c) => `<option value="${c.id}" ${(s.camera || 'static') === c.id ? 'selected' : ''}>${esc(L(c.ar, c.en))}</option>`).join('')}
+              </select>
+              <select class="select" data-seconds style="width:100px">
+                ${DURATIONS.map((d) => `<option value="${d}" ${(Number(s.animation?.seconds) || 4) === d ? 'selected' : ''}>${d}s</option>`).join('')}
+              </select>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="btn primary" data-go>${s.videoUrl ? esc(L('حرّك تاني', 'Animate again')) : esc(L('حرّك المشهد', 'Animate this scene'))}</button>
+              ${s.videoUrl ? `<a class="btn" href="#/studio/${esc(project.id)}?tab=export">${esc(L('استخدم في الفيلم', 'Use in film'))}</a>` : ''}
+            </div>
+            <div data-msg class="muted" style="font-size:12px;margin-top:6px"></div>
+          </div>`;
+        }).join('')}
+      </div>`;
+
+    scenes.forEach((s) => {
+      const card = scenesEl.querySelector(`[data-scene="${s.id}"]`);
+      if (!card) return;
+      card.querySelector('[data-go]').onclick = () => submit(s, card);
+    });
+  }
+
+  async function submit(scene, card) {
+    const prompt = card.querySelector('[data-prompt]').value.trim();
+    const camera = card.querySelector('[data-camera]').value;
+    const seconds = Number(card.querySelector('[data-seconds]').value) || 4;
+    const img = sceneImage(scene);
+    const msg = card.querySelector('[data-msg]');
+    const go = card.querySelector('[data-go]');
+    if (!img) {
+      msg.textContent = L('المشهد مالوش صورة. ارفعي صورة للشخصية أو للمشهد في الاستوديو الأول.',
+        'This scene has no image. Upload a character or scene still in the studio first.');
+      return;
+    }
+    go.disabled = true;
+    msg.textContent = L('بيتبعت للمزوّد...', 'Sending to the provider...');
+    try {
+      const res = await api.post('/api/animate', {
+        projectId: project.id, sceneId: scene.id, imageUrl: img, prompt, camera, seconds,
+      });
+      msg.textContent = L('في الطابور. الطابور المجاني مشترك، فممكن يستنى شوية.', 'Queued. The free queue is shared, so it can wait a little.');
+      poll(res.taskId);
+    } catch (err) {
+      msg.textContent = err.message;
+      go.disabled = false;
+    }
+  }
+
+  function poll(taskId) {
+    if (pollers.has(taskId)) return;
+    const tick = async () => {
+      let res;
+      try {
+        res = await api.get(`/api/animate/${taskId}`);
+      } catch (err) {
+        log(err.message);
+        return;
+      }
+      const card = scenesEl.querySelector(`[data-scene="${res.sceneId}"]`);
+      if (card) {
+        const msg = card.querySelector('[data-msg]');
+        card.querySelector('[data-chip]').innerHTML = chip(res.status === 'completed' ? 'ready' : res.status, res.progress);
+        if (res.status === 'queued') {
+          msg.textContent = res.retryInSeconds
+            ? L(`الطابور ممتلئ — إعادة محاولة بعد ${res.retryInSeconds} ثانية`, `Queue full — retrying in ${res.retryInSeconds}s`)
+            : L('في الطابور...', 'Queued...');
+        } else if (res.status === 'running') {
+          msg.textContent = L(`بيتولّد ${res.progress || 0}%`, `Generating ${res.progress || 0}%`);
+        } else if (res.status === 'completed') {
+          msg.textContent = L('خلص. الكليب اتحفظ في المشروع.', 'Done. The clip is saved on the scene.');
+          pollers.delete(taskId);
+          await load();
+          return;
+        } else {
+          msg.textContent = `${L('فشل', 'Failed')}: ${res.error || ''}`;
+          const go = card.querySelector('[data-go]');
+          if (go) go.disabled = false;
+          pollers.delete(taskId);
+          return;
+        }
+      }
+      if (res.status !== 'completed' && res.status !== 'failed' && res.status !== 'canceled') {
+        setTimeout(tick, 7000);
+      }
+    };
+    pollers.set(taskId, true);
+    setTimeout(tick, 4000);
+  }
+
+  view.querySelector('#an-project')?.addEventListener('change', (e) => {
+    projectId = e.target.value;
+    location.hash = `#/animate/${projectId}`;
+  });
+  view.querySelector('#an-refresh').onclick = () => load();
+  view.querySelector('#an-queue-all').onclick = async (e) => {
+    const btn = e.currentTarget;
+    const missing = (project?.scenes || []).filter((s) => !s.videoUrl);
+    if (!missing.length) { log(L('كل المشاهد متحركة.', 'Every scene is already animated.')); return; }
+    btn.disabled = true;
+    let queued = 0;
+    for (const s of missing) {
+      const img = sceneImage(s);
+      if (!img) continue;
+      try {
+        // The server runs one clip at a time; enqueueing is instant and the queue keeps going.
+        const res = await api.post('/api/animate', {
+          projectId: project.id, sceneId: s.id, imageUrl: img,
+          prompt: s.motionPrompt || s.prompt || '', camera: s.camera || 'push_in', seconds: 4,
+        });
+        poll(res.taskId);
+        queued += 1;
+        log(L(`اتحط في الطابور ${queued}/${missing.length}`, `Queued ${queued}/${missing.length}`));
+      } catch (err) {
+        log(err.message);
+        break;
+      }
+    }
+    btn.disabled = false;
+    await load();
+  };
+
+  ctx.state.cleanup = () => { pollers.clear(); };
+  await load();
+  return null;
+}

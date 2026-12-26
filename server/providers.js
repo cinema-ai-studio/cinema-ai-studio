@@ -415,6 +415,81 @@ function pickPath(obj, path) {
 
 // ---------------------------------------------------------------- catalog
 
+const AGNES_BASE = 'https://apihub.agnes-ai.com';
+const AGNES_MODEL = 'agnes-video-2.5-flash';
+
+async function agnesTest(config) {
+  const key = config.apiKey || config.token;
+  if (!key) return { ok: false, message: 'API key is required.' };
+  const res = await fetchJson(`${AGNES_BASE}/v1/models`, { headers: { Authorization: `Bearer ${key}` } }, 30000);
+  if (res.status === 401) return { ok: false, message: 'Agnes rejected the key (HTTP 401).' };
+  if (!res.ok) return { ok: false, message: `Agnes answered HTTP ${res.status}.` };
+  const ids = (res.body.data || []).map((m) => m.id);
+  const has = ids.includes(AGNES_MODEL);
+  return { ok: has, message: has ? 'Key works and agnes-video-2.5-flash is available.' : `Key works but ${AGNES_MODEL} is not listed (${ids.join(', ')}).` };
+}
+
+async function agnesSubmit(config, request) {
+  const key = config.apiKey || config.token;
+  if (!key) throw new ProviderError('NO_KEY', 'Agnes needs an API key.');
+  const model = config.model || AGNES_MODEL;
+  const seconds = Math.min(12, Math.max(4, Math.round(Number(request.duration) || 4)));
+  const aspect = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'].includes(request.aspect) ? request.aspect : '16:9';
+
+  // Per the Flash docs: `seconds` is a string 4-12, size is fixed to "720P", n must be 1, and
+  // unknown fields are rejected outright, so the body carries nothing else.
+  const body = { model, prompt: request.prompt, seconds: String(seconds), size: '720P', n: 1 };
+  if (request.mode === 'image2video') {
+    if (!request.imageUrl) throw new ProviderError('IMAGE_REQUIRED', 'Image-to-video needs a scene image.');
+    body.mode = 'keyframe';
+    body.first_frame = request.imageUrl;   // the still becomes the literal first frame
+    // keyframe mode refuses aspect_ratio: the clip follows the input image's own shape
+  } else {
+    body.mode = 'text';
+    body.aspect_ratio = aspect;
+  }
+
+  const res = await fetchJson(`${AGNES_BASE}/v1/videos`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }, 90000);
+
+  const code = (res.body && (res.body.code || (res.body.error && res.body.error.code))) || null;
+  if (res.status === 503 || code === 'video_queue_full') {
+    throw new ProviderError('PROVIDER_QUEUE_FULL', 'The free video queue is full. Retry shortly.', { retryAfter: 25 });
+  }
+  if (res.status === 429) {
+    throw new ProviderError('PROVIDER_RATE_LIMITED', 'Free-tier rate limit reached. Wait a minute.', { retryAfter: 60 });
+  }
+  if (!res.ok || !res.body || !res.body.video_id) {
+    const why = res.body && (res.body.message || res.body.error?.message || res.body.error || res.body.raw);
+    throw new ProviderError('PROVIDER_REJECTED', `Agnes refused the request (HTTP ${res.status}${why ? `: ${String(why).slice(0, 160)}` : ''}).`, res.body);
+  }
+  return { providerJobId: res.body.video_id, meta: { model, seconds, aspect, mode: body.mode } };
+}
+
+async function agnesPoll(config, job) {
+  const key = config.apiKey || config.token;
+  const model = (job.meta && job.meta.model) || config.model || AGNES_MODEL;
+  const url = `${AGNES_BASE}/agnesapi?video_id=${encodeURIComponent(job.providerJobId)}&model_name=${encodeURIComponent(model)}`;
+  const res = await fetchJson(url, { headers: { Authorization: `Bearer ${key}` } }, 30000);
+  if (!res.ok) return { status: 'running', progress: job.progress || 5, note: `HTTP ${res.status}` };
+  const b = res.body || {};
+  const p = typeof b.progress === 'number' ? b.progress : 0;
+  if (b.status === 'completed') {
+    if (!b.url) return { status: 'failed', errorCode: 'NO_URL', error: 'Provider said completed but returned no video url.' };
+    return { status: 'succeeded', progress: 100, videoUrl: b.url };
+  }
+  if (b.status === 'failed') {
+    return { status: 'failed', errorCode: 'PROVIDER_ERROR', error: b.error || 'The provider failed this job.' };
+  }
+  if (b.status === 'in_progress') {
+    return { status: 'running', progress: Math.max(job.progress || 0, Math.min(95, p || 10)) };
+  }
+  return { status: 'running', progress: job.progress || 2, note: 'queued' };
+}
+
 export const PROVIDER_CATALOG = [
   {
     id: 'huggingface_space',
@@ -569,6 +644,25 @@ export const PROVIDER_CATALOG = [
       { key: 'bodyTemplate', label: { ar: 'قالب الطلب JSON', en: 'Request body template' }, type: 'textarea', required: false, default: '{"prompt":"{{prompt}}","duration":{{duration}}}' },
     ],
     adapter: { test: customTest, submit: customSubmit, poll: customPoll },
+  },
+  {
+    id: 'agnes_video',
+    name: { ar: 'Agnes AI (مجاني)', en: 'Agnes AI (free)' },
+    summary: {
+      ar: 'تحويل صورة الشخصية إلى فيديو متحرك حقيقي، ٤–١٢ ثانية، بدون بطاقة وبدون فلوس. طابور مشترك: لو ممتلئ أعد المحاولة.',
+      en: 'Real image-to-video from a character still, 4–12 s, no card, no cost. Shared queue: retry when full.',
+    },
+    capabilities: ['text2video', 'image2video'],
+    cost: { ar: 'مجاني ($0/ثانية للـFlash)', en: 'Free ($0/second on Flash)' },
+    needsCard: false,
+    docs: 'https://www.agnes-ai.com/en/docs/agnes-video-25-flash',
+    fields: [
+      { key: 'apiKey', label: { ar: 'مفتاح API', en: 'API key' }, type: 'password', required: true, secret: true,
+        help: { ar: 'من platform.agnes-ai.com ← API Keys. مجاني وبدون كارت.', en: 'From platform.agnes-ai.com -> API Keys. Free, no card.' } },
+      { key: 'model', label: { ar: 'الموديل', en: 'Model' }, type: 'select', required: false, default: 'agnes-video-2.5-flash',
+        options: ['agnes-video-2.5-flash'] },
+    ],
+    adapter: { test: agnesTest, submit: agnesSubmit, poll: agnesPoll },
   },
 ];
 

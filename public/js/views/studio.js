@@ -175,6 +175,7 @@ export async function renderStudio(ctx) {
         <span class="timecode" id="timecode">0:00 / ${fmtDuration(s?.duration || 4)}</span>
         <button class="btn sm ghost" id="play-all">${esc(t('studio.playAll'))}</button>
         <button class="btn sm" id="queue-all">${esc(localized({ ar: 'كمّل المشاهد الناقصة', en: 'Generate the missing scenes' }))}</button>
+        <a class="btn sm" href="#/animate/${esc(project.id)}" title="${esc(localized({ ar: 'محرك تحريك الكرتون: صورة الشخصية تبقى كليب متحرك', en: 'Cartoon animation engine: a still becomes a moving clip' }))}">${esc(localized({ ar: 'محرك التحريك', en: 'Animation engine' }))}</a>
       </div>`;
   }
 
@@ -376,8 +377,16 @@ export async function renderStudio(ctx) {
     } else {
       const exportsList = assets.filter((a) => a.kind === 'export');
       const exportJob = jobs.find((j) => j.type === 'export' && (j.status === 'queued' || j.status === 'running'));
+      // A scene without a clip cannot be in the film: it is named here instead of quietly skipped.
+      const ungenerated = project.scenes.filter((sc) => !sc.videoUrl);
       body = `
         <p class="card-sub">${esc(t('studio.exportHint'))}</p>
+        ${ungenerated.length ? `<div class="notice" style="border-color:#ffcc66">
+          <b>${esc(localized({ ar: `محتاج توليد: ${ungenerated.length} مشهد`, en: `Needs generation: ${ungenerated.length} scene(s)` }))}</b>
+          <div style="font-size:12.5px;margin-top:4px">${esc(localized({ ar: 'المشاهد دي هتطلع صور ثابتة في الفيلم. حرّكيها من محرك التحريك الأول لو عايزاها فيديو.', en: 'These scenes will appear as still images in the film. Animate them in the animation engine first if you want video.' }))}</div>
+          <div style="font-size:12px;margin-top:4px">${ungenerated.map((sc, i) => `#${project.scenes.indexOf(sc) + 1}`).join(' · ')}</div>
+          <a class="btn sm" style="margin-top:8px" href="#/animate/${esc(project.id)}">${esc(localized({ ar: 'افتحي محرك التحريك', en: 'Open the animation engine' }))}</a>
+        </div>` : ''}
         <div class="field"><label class="label">${esc(t('studio.exportRes'))}</label>
           <select class="select" id="export-res">
             <option value="720p">720p</option><option value="1080p">1080p</option><option value="4k">4K</option>

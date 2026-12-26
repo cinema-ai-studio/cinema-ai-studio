@@ -18,6 +18,7 @@ function buildEnv() {
     POLL_WINDOW_MS: '6000',
     CORS_ORIGIN: Deno.env.get('CORS_ORIGIN') || '',
     CROSS_SITE: Deno.env.get('CROSS_SITE') || '',
+    AGNES_API_KEY: Deno.env.get('AGNES_API_KEY') || '',
   };
   return env;
 }

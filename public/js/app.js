@@ -16,6 +16,7 @@ import { renderAds } from './views/ads.js';
 import { renderAdBuild } from './views/adbuild.js';
 import { renderAdmin } from './views/admin.js';
 import { renderQa } from './views/qa.js';
+import { renderAnimate } from './views/animate.js';
 
 export const state = {
   me: null,
@@ -75,6 +76,7 @@ const NAV = [
   { id: 'sound', icon: icons.studio || icons.templates, path: '/sound' },
   { id: 'shorts', icon: icons.templates, path: '/shorts' },
   { id: 'ads', icon: icons.studio || icons.templates, path: '/ads' },
+  { id: 'animate', icon: icons.film || icons.studio || icons.templates, path: '/animate' },
   { id: 'settings', icon: icons.settings, path: '/settings' },
   { id: 'plans', icon: icons.plans, path: '/plans' },
   { id: 'admin', icon: icons.settings, path: '/admin' },
@@ -238,6 +240,7 @@ async function render() {
     else if (route.name === 'adbuild') await renderAdBuild(ctx);
     else if (route.name === 'admin') await renderAdmin(ctx);
     else if (route.name === 'qa') await renderQa(ctx);
+    else if (route.name === 'animate') await renderAnimate(ctx);
     else if (route.name === 'studio') await renderStudio(ctx);
     else navigate('/dashboard');
   } catch (err) {

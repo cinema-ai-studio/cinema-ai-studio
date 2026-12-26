@@ -1,21 +1,22 @@
-import { api, ApiError } from './api.js?v=my505okm';
-import { setLocale, t, getLocale } from './i18n.js?v=my505okm';
-import { icons, esc, initials, toast } from './ui.js?v=my505okm';
-import { renderAuth } from './views/auth.js?v=my505okm';
-import { renderDashboard } from './views/dashboard.js?v=my505okm';
-import { renderStudio } from './views/studio.js?v=my505okm';
-import { renderTemplates } from './views/templates.js?v=my505okm';
-import { renderSettings } from './views/settings.js?v=my505okm';
-import { renderPlans } from './views/plans.js?v=my505okm';
-import { renderVfx } from './views/vfx.js?v=my505okm';
-import { renderTimeline } from './views/timeline.js?v=my505okm';
-import { renderDubbing } from './views/dubbing.js?v=my505okm';
-import { renderSound } from './views/sound.js?v=my505okm';
-import { renderShorts } from './views/shorts.js?v=my505okm';
-import { renderAds } from './views/ads.js?v=my505okm';
-import { renderAdBuild } from './views/adbuild.js?v=my505okm';
-import { renderAdmin } from './views/admin.js?v=my505okm';
-import { renderQa } from './views/qa.js?v=my505okm';
+import { api, ApiError } from './api.js?v=my51vpw5';
+import { setLocale, t, getLocale } from './i18n.js?v=my51vpw5';
+import { icons, esc, initials, toast } from './ui.js?v=my51vpw5';
+import { renderAuth } from './views/auth.js?v=my51vpw5';
+import { renderDashboard } from './views/dashboard.js?v=my51vpw5';
+import { renderStudio } from './views/studio.js?v=my51vpw5';
+import { renderTemplates } from './views/templates.js?v=my51vpw5';
+import { renderSettings } from './views/settings.js?v=my51vpw5';
+import { renderPlans } from './views/plans.js?v=my51vpw5';
+import { renderVfx } from './views/vfx.js?v=my51vpw5';
+import { renderTimeline } from './views/timeline.js?v=my51vpw5';
+import { renderDubbing } from './views/dubbing.js?v=my51vpw5';
+import { renderSound } from './views/sound.js?v=my51vpw5';
+import { renderShorts } from './views/shorts.js?v=my51vpw5';
+import { renderAds } from './views/ads.js?v=my51vpw5';
+import { renderAdBuild } from './views/adbuild.js?v=my51vpw5';
+import { renderAdmin } from './views/admin.js?v=my51vpw5';
+import { renderQa } from './views/qa.js?v=my51vpw5';
+import { renderAnimate } from './views/animate.js?v=my51vpw5';
 
 export const state = {
   me: null,
@@ -75,6 +76,7 @@ const NAV = [
   { id: 'sound', icon: icons.studio || icons.templates, path: '/sound' },
   { id: 'shorts', icon: icons.templates, path: '/shorts' },
   { id: 'ads', icon: icons.studio || icons.templates, path: '/ads' },
+  { id: 'animate', icon: icons.film || icons.studio || icons.templates, path: '/animate' },
   { id: 'settings', icon: icons.settings, path: '/settings' },
   { id: 'plans', icon: icons.plans, path: '/plans' },
   { id: 'admin', icon: icons.settings, path: '/admin' },
@@ -238,6 +240,7 @@ async function render() {
     else if (route.name === 'adbuild') await renderAdBuild(ctx);
     else if (route.name === 'admin') await renderAdmin(ctx);
     else if (route.name === 'qa') await renderQa(ctx);
+    else if (route.name === 'animate') await renderAnimate(ctx);
     else if (route.name === 'studio') await renderStudio(ctx);
     else navigate('/dashboard');
   } catch (err) {
