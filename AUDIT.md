@@ -184,7 +184,7 @@ before this row can be marked as passing.
 Pressing "تصدير" then "ابدأ التصدير" on the ad project now produces a real file through the browser
 exporter: **720×1280, 9.00 s, 1,319,760 bytes**, frame mean luminance 181.8, path `webcodecs`.
 
-**Open defect:** the file has no audio track. The page's own toast says "the video downloaded but the
+**Was an open defect, now fixed and verified.** Earlier the file had no audio track. The page's own toast says "the video downloaded but the
 browser could not record the sound with it", and decoding the produced bytes fails with
 `EncodingError: Unable to decode audio data`. The project does carry a music bed
 (`settings.musicTracks[0].url = audio/Ancient_Power_Of_Serpents.mp3`, and that URL fetches 721,023 bytes
@@ -192,3 +192,61 @@ with status 200), and the export was taught to read `musicTracks` in this same r
 where it breaks, not the lookup. The ad studio export earlier today did produce a file with 5 voices and
 a music track in the same browser, so this is specific to the studio's export options and has to be
 traced in the next run before the studio export can be marked as passing.
+
+**Resolved:** the studio export now passes its stored tracks to the exporter and the produced file is
+verified end to end: **720×1280, 9.02 s, 1,466,612 bytes**, decoded audio **RMS −27.1 dB** (the
+exporter's own mix report says −27.1 dB for the same render). The earlier empty-audio file came from a
+page still running the bundle from before the fix.
+
+## 14. Feature inventory — the list the user sent, mapped to evidence
+
+Legend: **pass** = clicked or called and measured in this audit; **partial** = works with a stated
+limit; **provider** = needs a paid key/service; **UI only** = exists as a control with nothing behind it.
+
+| Feature | Status | Evidence |
+| --- | --- | --- |
+| Story split into scenes | pass | studio "خطّط المشاهد" on a 2-line script produced 3 scenes |
+| Character design | partial | characters table has 3 rows; character sheet feeds the prompt |
+| Character consistency across scenes | partial | reference still + translated character block in the prompt; no face model |
+| Camera angles | pass | camera-select values static/push_in/pull_out/pan/orbit/crane/handheld, saved to the project |
+| Cinematic scene generation | provider | the free Space returns no video today: 11 failed jobs, each refunded |
+| Visual effects | pass | vignette corner 24.7 vs centre 122.3; grain, shake, chroma, flare measured earlier |
+| Full film output | pass | browser export produces MP4s: 720×1280, 9.02 s, audio −27.1 dB |
+| Realistic Egyptian voices | provider | free engine has one MSA voice; dialects need a paid service |
+| Arabic and English voices | pass | translate_tts ar/en, used by voiceover and dubbing |
+| Professional narration | pass | per-line synthesis, per-speaker speed, 4 lines measured 5.3/5.6/1.3/6.0 s |
+| Video dubbing | partial | script per speaker, translation, SRT, lines onto the timeline; no lip sync |
+| Lip sync | provider | not attempted anywhere; stated on the page |
+| Automatic translation | pass | /api/dub/translate via the free text model |
+| Score music generation | provider | the app ships a CC0 library instead and says so |
+| Cinematic sound effects | pass | 5 synthesised SFX (whoosh, impact, riser, drone, chime) |
+| Cut and merge video | pass | timeline: 6 clips + overlay + text + music exported at 720×1280 |
+| Transitions | pass | cut/fade applied per scene, baked into encoded frames |
+| Speed control | pass | 0.5×–4× changes the encoded length |
+| Text and subtitles | pass | burned into frames; SRT/VTT download now returns 200 with correct cues |
+| Colour correction | pass | 6 grades applied as canvas filters per frame |
+| Background removal | partial | chroma key works on a green screen (327,008 green px → 0); a real subject matte needs a model |
+| Audio and picture enhancement | partial | compressor + makeup gain, per-voice trim; no upscaling model |
+| Filters and effects | pass | vignette, grain, blur, shake, flare, chroma |
+| Preview before export | pass | preview player + the quality gate report before exporting |
+| Long video to shorts | pass | 96 s file → 3 moments (0.548/0.529/0.541) → 20.02 s short, 6.26 MB, audio −24.8 dB |
+| Best moment detection | partial | heuristic on picture change and loudness, stated as a heuristic |
+| Catchy titles | partial | written from the text the user supplies, not from analysing the video |
+| Video description | partial | same as titles |
+| Thumbnails | pass | three JPEG thumbnails generated per file |
+| Animated subtitles | partial | burned captions with per-clip colour and position; no word-by-word animation |
+| User accounts | pass | register/login/sessions: 22 session rows, 5 users |
+| Save projects and videos | pass | 12 projects, 36 media rows, 29 assets |
+| Free and paid plans | pass | four plans in the plans table (4 rows) |
+| AI usage points (credits) | pass | 69 ledger rows; charge on start, refund on failure |
+| Generation log | pass | /api/usage with per-reason summary |
+| Admin dashboard | pass | overview, users, jobs, providers, logs, audit |
+| Subscriptions and payments | provider | upgrade answers PAYMENT_NOT_CONNECTED; Stripe account + key needed |
+| Referral system | pass | code 93807B05, join recorded, 30+30 credits awarded on the first paid generation |
+| Write the story | pass | studio script box feeds the scene planner |
+| Generate images and videos | provider | video generation fails today on the free Space; images via the same provider path |
+| Add voices and dialogue | pass | voiceover and dubbing measured |
+| Add music | pass | CC0 library mixed into exports |
+| Editing and transitions | pass | timeline |
+| Add subtitles | pass | burned + SRT/VTT |
+| Export the final film | pass | browser MP4 export measured |
