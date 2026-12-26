@@ -9,7 +9,7 @@
 // A scene without a real video URL is skipped; a track that will not load is reported, never
 // replaced with silence pretending to be it.
 
-import { Muxer, ArrayBufferTarget } from './vendor/mp4-muxer.js?v=my4i4sgb';
+import { Muxer, ArrayBufferTarget } from './vendor/mp4-muxer.js?v=my4i6jqp';
 
 const VIDEO_CODECS = ['avc1.42E01E', 'avc1.4D401F', 'avc1.640028'];
 const AUDIO_CODECS = ['opus'];
@@ -402,9 +402,12 @@ export async function exportProjectMp4(scenes, opts = {}) {
     const ow = width * scale;
     const oh = ow * (vh / vw);
     const margin = Math.round(width * 0.03);
+    const where = overlayCfg.position || 'tr';
+    const dx = where === 'tl' ? margin : where === 'center' ? (width - ow) / 2 : width - ow - margin;
+    const dy = where === 'tl' || where === 'tr' ? margin : where === 'center' ? (height - oh) / 2 : height - oh - margin;
     ctx2d.save();
     ctx2d.globalAlpha = Math.max(0, Math.min(1, Number(overlayCfg.opacity) || 1));
-    ctx2d.drawImage(overlayVideo, width - ow - margin, margin, ow, oh);
+    ctx2d.drawImage(overlayVideo, dx, dy, ow, oh);
     ctx2d.restore();
   };
 

@@ -402,9 +402,12 @@ export async function exportProjectMp4(scenes, opts = {}) {
     const ow = width * scale;
     const oh = ow * (vh / vw);
     const margin = Math.round(width * 0.03);
+    const where = overlayCfg.position || 'tr';
+    const dx = where === 'tl' ? margin : where === 'center' ? (width - ow) / 2 : width - ow - margin;
+    const dy = where === 'tl' || where === 'tr' ? margin : where === 'center' ? (height - oh) / 2 : height - oh - margin;
     ctx2d.save();
     ctx2d.globalAlpha = Math.max(0, Math.min(1, Number(overlayCfg.opacity) || 1));
-    ctx2d.drawImage(overlayVideo, width - ow - margin, margin, ow, oh);
+    ctx2d.drawImage(overlayVideo, dx, dy, ow, oh);
     ctx2d.restore();
   };
 

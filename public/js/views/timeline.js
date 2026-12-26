@@ -280,6 +280,20 @@ export async function renderTimeline(ctx) {
       <button class="btn" data-act="out-short">${esc(L('قص النهاية', 'Trim end'))} −</button>
       <button class="btn" data-act="out-long">${esc(L('قص النهاية', 'Trim end'))} +</button>
       <button class="btn" data-act="delete">${esc(L('حذف', 'Delete'))}</button>
+      ${found.track.name === 'Video 2' ? `
+        <span style="display:flex;gap:6px;align-items:center;font-size:12.5px">
+          ${esc(L('حجم الطبقة', 'Layer size'))}
+          <input type="range" min="0.15" max="1" step="0.05" data-overlay="scale" value="${Number(found.clip.scale) || 0.32}" style="width:100px" />
+          ${esc(L('شفافية', 'Opacity'))}
+          <input type="range" min="0.1" max="1" step="0.05" data-overlay="opacity" value="${Number(found.clip.opacity) || 1}" style="width:90px" />
+          <select class="input" data-overlay="position" style="max-width:120px">
+            <option value="tr" ${!found.clip.position || found.clip.position === 'tr' ? 'selected' : ''}>${esc(L('فوق يمين', 'Top right'))}</option>
+            <option value="tl" ${found.clip.position === 'tl' ? 'selected' : ''}>${esc(L('فوق شمال', 'Top left'))}</option>
+            <option value="br" ${found.clip.position === 'br' ? 'selected' : ''}>${esc(L('تحت يمين', 'Bottom right'))}</option>
+            <option value="bl" ${found.clip.position === 'bl' ? 'selected' : ''}>${esc(L('تحت شمال', 'Bottom left'))}</option>
+            <option value="center" ${found.clip.position === 'center' ? 'selected' : ''}>${esc(L('وسط', 'Centre'))}</option>
+          </select>
+        </span>` : ''}
       ${found.track.kind === 'text' ? `
         <span style="display:flex;gap:6px;align-items:center;font-size:12.5px">
           ${esc(L('مكان النص', 'Text position'))}
@@ -291,6 +305,14 @@ export async function renderTimeline(ctx) {
           <input type="color" data-style="color" value="${esc(found.clip.color || '#ffffff')}" />
           <input type="range" min="14" max="64" step="2" data-style="size" value="${Number(found.clip.size) || 32}" style="width:100px" />
         </span>` : ''}`;
+    nudgeEl.querySelectorAll('[data-overlay]').forEach((input) => {
+      input.oninput = () => {
+        const found2 = findClip(selected);
+        if (!found2) return;
+        found2.clip[input.dataset.overlay] = input.dataset.overlay === 'position' ? input.value : Number(input.value);
+        scheduleSave();
+      };
+    });
     nudgeEl.querySelectorAll('[data-style]').forEach((input) => {
       input.oninput = () => {
         const found2 = findClip(selected);
@@ -468,7 +490,14 @@ export async function renderTimeline(ctx) {
     const sizes = { '9:16': [720, 1280], '16:9': [1280, 720], '1:1': [1080, 1080], '4:5': [864, 1080] };
     const [width, height] = sizes[aspect] || sizes['16:9'];
     const overlayClip = overlayTrack && overlayTrack.clips[0]
-      ? { url: overlayTrack.clips[0].url, start: overlayTrack.clips[0].start, duration: overlayTrack.clips[0].duration, scale: 0.32, opacity: 1 }
+      ? {
+        url: overlayTrack.clips[0].url,
+        start: overlayTrack.clips[0].start,
+        duration: overlayTrack.clips[0].duration,
+        scale: Number(overlayTrack.clips[0].scale) || 0.32,
+        opacity: Number.isFinite(overlayTrack.clips[0].opacity) ? overlayTrack.clips[0].opacity : 1,
+        position: overlayTrack.clips[0].position || 'tr',
+      }
       : null;
     const textLane = timeline.tracks.find((t) => t.kind === 'text') || { clips: [] };
     const textClips = textLane.clips.map((c) => ({
