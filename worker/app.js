@@ -1485,6 +1485,53 @@ app.get('/api/invoices', async (c) => {
   });
 });
 
+// Audit endpoint: real table counts and real query timings, admin only. This is what the audit report
+// quotes instead of adjectives.
+app.get('/api/admin/audit', async (c) => {
+  const user = await requireAdmin(c);
+  if (!user) return FORBIDDEN(c);
+  const tables = ['users', 'sessions', 'projects', 'jobs', 'credit_ledger', 'plans', 'referrals', 'invoices', 'provider_configs', 'media', 'assets', 'characters'];
+  const counts = [];
+  for (const t of tables) {
+    const start = Date.now();
+    let n = null;
+    let error = null;
+    try {
+      const row = await get(c.env, `SELECT count(*) AS n FROM ${t}`, []);
+      n = Number(row.n);
+    } catch (e) {
+      error = e.message;
+    }
+    counts.push({ table: t, rows: n, ms: Date.now() - start, error });
+  }
+  const probes = [
+    { name: 'health', method: 'GET', path: '/api/health' },
+    { name: 'plans', method: 'GET', path: '/api/plans' },
+    { name: 'usage', method: 'GET', path: '/api/usage' },
+    { name: 'invoices', method: 'GET', path: '/api/invoices' },
+    { name: 'referrals', method: 'GET', path: '/api/referrals' },
+    { name: 'projects', method: 'GET', path: '/api/projects' },
+    { name: 'templates', method: 'GET', path: '/api/templates' },
+    { name: 'voices', method: 'GET', path: '/api/voices' },
+    { name: 'formats', method: 'GET', path: '/api/formats' },
+    { name: 'providers', method: 'GET', path: '/api/providers' },
+  ];
+  const origin = new URL(c.req.url).origin;
+  const timings = [];
+  for (const p of probes) {
+    const start = Date.now();
+    let status = 0;
+    try {
+      const res = await fetch(`${origin}${p.path}`, { headers: { Cookie: c.req.header('Cookie') || '' } });
+      status = res.status;
+    } catch (e) {
+      status = -1;
+    }
+    timings.push({ ...p, status, ms: Date.now() - start });
+  }
+  return json(c, { tables: counts, endpoints: timings, measuredAt: nowIso() });
+});
+
 app.get('/api/health', async (c) => {
   const row = await get(c.env, 'SELECT count(*) AS n FROM users', []).catch(() => null);
   return json(c, { status: 'ok', db: 'd1', users: row?.n ?? null, runtime: 'workers', time: nowIso() });
