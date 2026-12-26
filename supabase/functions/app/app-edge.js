@@ -676,6 +676,8 @@ app.post('/api/voiceover', async (c) => {
   const next = scenes.map((s) => (s.id === sceneId ? { ...s, voiceUrl: audioUrl, voiceAssetId: mediaId } : s));
   await run(c.env, 'UPDATE projects SET scenes = ?, updated_at = ? WHERE id = ?', [JSON.stringify(next), nowIso(), project.id]);
   await run(c.env, 'UPDATE users SET credits = credits - 2 WHERE id = ?', [user.id]);
+  // A voiceover is a real paid generation, so it also settles a pending referral reward.
+  await settleReferral(c.env, user.id);
   await run(c.env, 'INSERT INTO credit_ledger (id, user_id, delta, reason, job_id, created_at) VALUES (?,?,?,?,?,?)', [
     newId('led_'), user.id, -2, 'voiceover', null, nowIso(),
   ]);
