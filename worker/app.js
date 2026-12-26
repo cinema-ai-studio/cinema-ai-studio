@@ -31,6 +31,44 @@ const SESSION_COOKIE = 'cas_sid';
 const SESSION_DAYS = 30;
 const CREDITS_PER_SECOND = 2;
 
+// The four plans are rows in the database, not a list in the code: an admin can change a price or a
+// credit allowance without a deploy, and the page reads what is actually stored.
+const PLAN_TIERS = [
+  { id: 'free', ar: 'المجانية', en: 'Free', price: 0, credits: 60, res: '720p', watermark: 1, concurrency: 1,
+    fa: ['٦٠ كريدت شهريًا', '٧٢٠p', 'كل القوالب', 'علامة مائية', 'مشروع واحد في نفس الوقت'],
+    fe: ['60 credits / month', '720p', 'All templates', 'Watermark', 'One project at a time'] },
+  { id: 'starter', ar: 'البداية', en: 'Starter', price: 9, credits: 200, res: '1080p', watermark: 0, concurrency: 1,
+    fa: ['٢٠٠ كريدت شهريًا', '١٠٨٠p', 'من غير علامة مائية', 'تصدير بجودة عالية'],
+    fe: ['200 credits / month', '1080p', 'No watermark', 'High quality export'] },
+  { id: 'professional', ar: 'الاحترافي', en: 'Professional', price: 29, credits: 800, res: '1080p', watermark: 0, concurrency: 2,
+    fa: ['٨٠٠ كريدت شهريًا', '١٠٨٠p', 'مشروعين في نفس الوقت', 'كل الاستوديوهات', 'أولوية في الطابور'],
+    fe: ['800 credits / month', '1080p', 'Two projects at once', 'Every studio', 'Queue priority'] },
+  { id: 'business', ar: 'الأعمال', en: 'Business', price: 79, credits: 2500, res: '4K', watermark: 0, concurrency: 4,
+    fa: ['٢٥٠٠ كريدت شهريًا', '٤K عند دعم المزوّد', '٤ مشاريع في نفس الوقت', 'حسابات فريق', 'لوحة أدمن'],
+    fe: ['2500 credits / month', '4K when the provider supports it', 'Four projects at once', 'Team accounts', 'Admin panel'] },
+];
+
+async function ensurePlans(env) {
+  try {
+    const row = await get(env, 'SELECT count(*) AS n FROM plans', []);
+    if (row && Number(row.n) >= PLAN_TIERS.length) return;
+  } catch {
+    return;
+  }
+  for (let i = 0; i < PLAN_TIERS.length; i += 1) {
+    const t = PLAN_TIERS[i];
+    try {
+      const existing = await get(env, 'SELECT id FROM plans WHERE id = ?', [t.id]);
+      if (existing) continue;
+      await run(env, 'INSERT INTO plans (id, name_ar, name_en, price, credits, max_resolution, watermark, concurrency, features_ar, features_en, sort) VALUES (?,?,?,?,?,?,?,?,?,?,?)', [
+        t.id, t.ar, t.en, t.price, t.credits, t.res, t.watermark, t.concurrency, JSON.stringify(t.fa), JSON.stringify(t.fe), i,
+      ]);
+    } catch (err) {
+      console.error('[plans]', err.message);
+    }
+  }
+}
+
 const nowIso = () => new Date().toISOString();
 const json = (c, obj, status = 200) => c.json(obj, status);
 const err = (c, status, code, message, extra = {}) => c.json({ error: { code, message, ...extra } }, status);
@@ -720,7 +758,8 @@ app.post('/api/jobs/:id/cancel', async (c) => {
   if (!job) return err(c, 404, 'NOT_FOUND', 'Job not found.');
   if (job.status === 'succeeded') return err(c, 400, 'ALREADY_DONE', 'This job already finished.');
   if (job.credits_cost) {
-    await run(c.env, 'UPDATE users SET credits = credits + ? WHERE id = ?', [job.credits_cost, user.id]);
+    // A canceled shot is not a delivered shot: the credits go back and the ledger shows the refund.
+    await refund(c.env, job, 'refund:cancel');
   }
   await run(c.env, "UPDATE jobs SET status = 'canceled', updated_at = ? WHERE id = ?", [nowIso(), job.id]);
   return json(c, { ok: true });
@@ -1045,15 +1084,73 @@ app.post('/api/credits/claim', async (c) => {
 app.get('/api/plans', async (c) => {
   const user = await requireUser(c);
   if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
+  await ensurePlans(c.env);
+  let rows = [];
+  try {
+    rows = await all(c.env, 'SELECT * FROM plans ORDER BY sort ASC, price ASC', []);
+  } catch {
+    rows = [];
+  }
+  const plans = rows.length
+    ? rows.map((r) => ({
+        id: r.id,
+        name: { ar: r.name_ar, en: r.name_en },
+        price: Number(r.price) || 0,
+        credits: Number(r.credits) || 0,
+        maxResolution: r.max_resolution,
+        watermark: !!Number(r.watermark),
+        concurrency: Number(r.concurrency) || 1,
+        features: { ar: JSON.parse(r.features_ar || '[]'), en: JSON.parse(r.features_en || '[]') },
+      }))
+    : PLAN_TIERS.map((t) => ({
+        id: t.id, name: { ar: t.ar, en: t.en }, price: t.price, credits: t.credits,
+        maxResolution: t.res, watermark: !!t.watermark, concurrency: t.concurrency,
+        features: { ar: t.fa, en: t.fe },
+      }));
+  const current = plans.find((p) => p.id === user.plan) || plans[0];
   return json(c, {
     current: user.plan,
+    currentPlan: current,
     credits: user.credits,
     paymentConnected: false,
-    plans: [
-      { id: 'free', name: { ar: 'المجانية', en: 'Free' }, credits: 60, price: 0, features: { ar: ['٦٠ كريدت شهرياً', '٧٢٠p', 'كل القوالب', 'ترجمة'], en: ['60 credits / month', '720p', 'All templates', 'Subtitles'] } },
-      { id: 'creator', name: { ar: 'المبدع', en: 'Creator' }, credits: 300, price: 12, features: { ar: ['٣٠٠ كريدت', '١٠٨٠p'], en: ['300 credits', '1080p'] } },
-      { id: 'studio', name: { ar: 'الاستوديو', en: 'Studio' }, credits: 1200, price: 39, features: { ar: ['١٢٠٠ كريدت', '4K عند الدعم'], en: ['1200 credits', '4K when supported'] } },
-    ],
+    paymentNote: { ar: 'الدفع محتاج حساب Stripe ومفتاح سري؛ لحد ما يتضاف، تغيير الخطة مش متاح ومفيش أي مبلغ بيتحصّل.', en: 'Payments need a Stripe account and secret key; until that is added, changing plans is not available and no money is charged.' },
+    plans,
+  });
+});
+
+// Transparent cost before a job starts: the same formula the charge uses, plus the balance after it.
+app.post('/api/generate/quote', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
+  const body = await c.req.json().catch(() => ({}));
+  const shots = Math.max(1, Math.min(24, Number(body.shots) || 1));
+  const seconds = Math.min(20, Math.max(1, Number(body.seconds) || 4));
+  const perShot = Math.max(2, Math.ceil(seconds * CREDITS_PER_SECOND));
+  const total = perShot * shots;
+  return json(c, {
+    perShot, shots, seconds, total,
+    balance: user.credits,
+    after: user.credits - total,
+    affordable: user.credits >= total,
+    refundOnFailure: true,
+    note: { ar: 'لو التوليد فشل، الكريدت بيرجع تلقائيًا وبيسجل في سجل الاستخدام.', en: 'If generation fails, the credits are returned automatically and recorded in the usage log.' },
+  });
+});
+
+// Usage tracking: every credit movement the account ever had, newest first, with a summary.
+app.get('/api/usage', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
+  const limit = Math.min(200, Math.max(1, Number(c.req.query('limit')) || 50));
+  const events = await all(c.env, 'SELECT id, delta, reason, job_id, created_at FROM credit_ledger WHERE user_id = ? ORDER BY created_at DESC LIMIT ?', [user.id, limit]).catch(() => []);
+  const summary = await all(c.env, 'SELECT reason, count(*) AS n, sum(delta) AS delta FROM credit_ledger WHERE user_id = ? GROUP BY reason ORDER BY n DESC', [user.id]).catch(() => []);
+  const spent = summary.filter((r) => Number(r.delta) < 0).reduce((acc, r) => acc + Math.abs(Number(r.delta)), 0);
+  const refunded = summary.filter((r) => String(r.reason).startsWith('refund')).reduce((acc, r) => acc + Number(r.delta), 0);
+  return json(c, {
+    credits: user.credits,
+    spent, refunded,
+    events: events.map((e) => ({ id: e.id, delta: Number(e.delta), reason: e.reason, jobId: e.job_id, at: e.created_at })),
+    byReason: summary.map((r) => ({ reason: r.reason, count: Number(r.n), delta: Number(r.delta) })),
   });
 });
 

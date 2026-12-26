@@ -6,6 +6,7 @@ import { state, refreshMe } from '../app.js';
 export async function renderPlans(ctx) {
   const { view } = ctx;
   const data = await api.get('/api/plans');
+  const usage = await api.get('/api/usage?limit=25').catch(() => null);
   view.innerHTML = `
     <section>
       <h2 style="margin:0 0 6px;font-size:22px">${esc(t('plans.title'))}</h2>
@@ -32,6 +33,31 @@ export async function renderPlans(ctx) {
             <button class="btn ${plan.id === data.current ? 'ghost' : 'primary'}" data-plan="${esc(plan.id)}" ${plan.id === data.current ? 'disabled' : ''}>${esc(t('plans.upgrade'))}</button>
           </article>`).join('')}
       </div>
+      ${usage ? `
+      <section class="card" style="margin-top:18px">
+        <div class="card-head"><h3>${esc(localized({ ar: 'سجل الاستخدام', en: 'Usage log' }))}</h3>
+          <span class="pill">${esc(String(usage.events.length))}</span></div>
+        <div style="display:flex;gap:22px;flex-wrap:wrap;font-size:13px;margin-bottom:12px">
+          <div><span class="label" style="margin:0">${esc(localized({ ar: 'اتصرف', en: 'Spent' }))}</span><b>${usage.spent}</b></div>
+          <div><span class="label" style="margin:0">${esc(localized({ ar: 'اترجّع', en: 'Refunded' }))}</span><b>${usage.refunded}</b></div>
+          <div><span class="label" style="margin:0">${esc(localized({ ar: 'الرصيد', en: 'Balance' }))}</span><b>${usage.credits}</b></div>
+        </div>
+        <table style="width:100%;border-collapse:collapse;font-size:12.5px">
+          <thead><tr style="color:var(--muted)">
+            <th style="text-align:start;padding:6px 4px">${esc(localized({ ar: 'الوقت', en: 'When' }))}</th>
+            <th style="text-align:start;padding:6px 4px">${esc(localized({ ar: 'السبب', en: 'Reason' }))}</th>
+            <th style="text-align:start;padding:6px 4px">${esc(localized({ ar: 'التغيير', en: 'Change' }))}</th>
+          </tr></thead>
+          <tbody>
+            ${usage.events.map((e) => `<tr style="border-top:1px solid rgba(255,255,255,.06)">
+              <td style="padding:6px 4px;color:var(--muted)">${esc(String(e.at).replace('T', ' ').slice(0, 16))}</td>
+              <td style="padding:6px 4px">${esc(e.reason)}</td>
+              <td style="padding:6px 4px;font-weight:700;color:${e.delta < 0 ? '#ff9b9b' : '#7ee2a8'}">${e.delta > 0 ? '+' : ''}${e.delta}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+        ${usage.events.length ? '' : `<p class="muted" style="font-size:12.5px">${esc(localized({ ar: 'مفيش حركة كريدت على الحساب لحد الآن.', en: 'No credit movement on this account yet.' }))}</p>`}
+      </section>` : ''}
     </section>`;
 
   const claim = document.getElementById('claim-credits');

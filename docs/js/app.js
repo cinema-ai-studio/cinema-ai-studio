@@ -1,19 +1,19 @@
-import { api, ApiError } from './api.js?v=my4vjiie';
-import { setLocale, t, getLocale } from './i18n.js?v=my4vjiie';
-import { icons, esc, initials, toast } from './ui.js?v=my4vjiie';
-import { renderAuth } from './views/auth.js?v=my4vjiie';
-import { renderDashboard } from './views/dashboard.js?v=my4vjiie';
-import { renderStudio } from './views/studio.js?v=my4vjiie';
-import { renderTemplates } from './views/templates.js?v=my4vjiie';
-import { renderSettings } from './views/settings.js?v=my4vjiie';
-import { renderPlans } from './views/plans.js?v=my4vjiie';
-import { renderVfx } from './views/vfx.js?v=my4vjiie';
-import { renderTimeline } from './views/timeline.js?v=my4vjiie';
-import { renderDubbing } from './views/dubbing.js?v=my4vjiie';
-import { renderSound } from './views/sound.js?v=my4vjiie';
-import { renderShorts } from './views/shorts.js?v=my4vjiie';
-import { renderAds } from './views/ads.js?v=my4vjiie';
-import { renderAdBuild } from './views/adbuild.js?v=my4vjiie';
+import { api, ApiError } from './api.js?v=my4w199p';
+import { setLocale, t, getLocale } from './i18n.js?v=my4w199p';
+import { icons, esc, initials, toast } from './ui.js?v=my4w199p';
+import { renderAuth } from './views/auth.js?v=my4w199p';
+import { renderDashboard } from './views/dashboard.js?v=my4w199p';
+import { renderStudio } from './views/studio.js?v=my4w199p';
+import { renderTemplates } from './views/templates.js?v=my4w199p';
+import { renderSettings } from './views/settings.js?v=my4w199p';
+import { renderPlans } from './views/plans.js?v=my4w199p';
+import { renderVfx } from './views/vfx.js?v=my4w199p';
+import { renderTimeline } from './views/timeline.js?v=my4w199p';
+import { renderDubbing } from './views/dubbing.js?v=my4w199p';
+import { renderSound } from './views/sound.js?v=my4w199p';
+import { renderShorts } from './views/shorts.js?v=my4w199p';
+import { renderAds } from './views/ads.js?v=my4w199p';
+import { renderAdBuild } from './views/adbuild.js?v=my4w199p';
 
 export const state = {
   me: null,
