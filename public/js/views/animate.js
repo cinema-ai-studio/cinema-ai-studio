@@ -141,9 +141,10 @@ export async function renderAnimate(ctx) {
               <select class="select" data-camera style="flex:1">
                 ${CAMERAS.map((c) => `<option value="${c.id}" ${(s.camera || 'static') === c.id ? 'selected' : ''}>${esc(L(c.ar, c.en))}</option>`).join('')}
               </select>
-              <select class="select" data-seconds style="width:100px">
-                ${DURATIONS.map((d) => `<option value="${d}" ${(Number(s.animation?.seconds) || 4) === d ? 'selected' : ''}>${d}s</option>`).join('')}
-              </select>
+              <div style="display:flex;align-items:center;gap:6px;flex:1;min-width:150px">
+                <input type="range" data-seconds min="4" max="12" step="1" value="${Number(s.animation?.seconds) || 4}" style="flex:1" />
+                <span data-seconds-label style="font-size:12px;min-width:34px">${Number(s.animation?.seconds) || 4}s</span>
+              </div>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
               <button class="btn primary" data-go>${s.videoUrl ? esc(L('حرّك تاني', 'Animate again')) : esc(L('حرّك المشهد', 'Animate this scene'))}</button>
@@ -157,6 +158,9 @@ export async function renderAnimate(ctx) {
     scenes.forEach((s) => {
       const card = scenesEl.querySelector(`[data-scene="${s.id}"]`);
       if (!card) return;
+      const range = card.querySelector('[data-seconds]');
+      const label = card.querySelector('[data-seconds-label]');
+      range.oninput = () => { label.textContent = `${range.value}s`; };
       card.querySelector('[data-go]').onclick = () => submit(s, card);
     });
   }
@@ -164,7 +168,7 @@ export async function renderAnimate(ctx) {
   async function submit(scene, card) {
     const prompt = card.querySelector('[data-prompt]').value.trim();
     const camera = card.querySelector('[data-camera]').value;
-    const seconds = Number(card.querySelector('[data-seconds]').value) || 4;
+    const seconds = Math.min(12, Math.max(4, Math.round(Number(card.querySelector('[data-seconds]').value) || 4)));
     const img = sceneImage(scene);
     const msg = card.querySelector('[data-msg]');
     const go = card.querySelector('[data-go]');
