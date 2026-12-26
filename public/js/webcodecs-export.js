@@ -480,7 +480,8 @@ export async function exportProjectMp4(scenes, opts = {}) {
     for (let f = 0; f < outFrames; f += 1) {
       // Speed is a real timeline operation: slow motion samples the source slower than real time,
       // time-lapse skips ahead, and the output length changes with it.
-      await seekTo(video, (f / fps) * speed);
+      // sourceStart lets a short be cut from the middle of a long file instead of its beginning.
+      await seekTo(video, (Number(scene.sourceStart) || 0) + (f / fps) * speed);
       ctx2d.fillStyle = '#05050a';
       ctx2d.fillRect(0, 0, width, height);
       if (prevVideo && f < fadeFrames) {

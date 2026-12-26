@@ -5,6 +5,7 @@
 
 import { esc } from '../ui.js';
 import { getLocale } from '../i18n.js';
+import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
@@ -33,6 +34,16 @@ export async function renderShorts(ctx) {
         <input class="input" id="shorts-file" type="file" accept="video/*" style="margin-top:10px" />
         <div class="muted" id="shorts-status" style="font-size:12.5px;margin-top:8px"></div>
       </div>
+      <div class="card" id="shorts-captions" style="display:none">
+        <div class="card-head"><h3>${esc(L('نص الترجمة', 'Caption text'))}</h3></div>
+        <textarea class="input" id="shorts-text" rows="3" style="width:100%;font-family:inherit" placeholder="${esc(L('اكتبي أو الصقي النص اللي هيظهر على الشورت', 'Write or paste the text that will appear on the short'))}"></textarea>
+        <p class="muted" style="font-size:12px;margin:8px 0 0">
+          ${esc(L(
+            'مفيش تحويل كلام عربي تلقائي على أدوات مجانية، فالنص لازم ييجي منك أو من سكريبت المشروع.',
+            'There is no free Arabic speech-to-text, so the text has to come from you or from a project script.',
+          ))}
+        </p>
+      </div>
       <div class="card" id="shorts-results" style="display:none">
         <div class="card-head"><h3>${esc(L('اللحظات المقترحة', 'Suggested moments'))}</h3><span class="pill" id="shorts-count">0</span></div>
         <div id="shorts-list" class="stack" style="gap:10px"></div>
@@ -42,6 +53,8 @@ export async function renderShorts(ctx) {
   const fileInput = view.querySelector('#shorts-file');
   const statusEl = view.querySelector('#shorts-status');
   const resultsEl = view.querySelector('#shorts-results');
+  const captionsEl = view.querySelector('#shorts-captions');
+  const textEl = view.querySelector('#shorts-text');
   const listEl = view.querySelector('#shorts-list');
   const countEl = view.querySelector('#shorts-count');
 
@@ -142,6 +155,7 @@ export async function renderShorts(ctx) {
     statusEl.textContent = `${L('الفيديو', 'Video')} ${Math.round(duration)}s · ${picked.length} ${L('لحظة مقترحة', 'suggested moments')}`;
     countEl.textContent = String(picked.length);
     resultsEl.style.display = '';
+    captionsEl.style.display = '';
 
     // thumbnails for the suggested starts
     const thumbs = [];
@@ -168,8 +182,63 @@ export async function renderShorts(ctx) {
         <div style="flex:1;min-width:180px">
           <b style="font-size:13px">${esc(L('من', 'from'))} ${cand.start}s ${esc(L('ل', 'to'))} ${cand.start + clipLength}s</b>
           <div class="muted" style="font-size:12px">${esc(L('درجة', 'score'))} ${cand.score} · ${esc(L('تغيّر صورة + صوت', 'picture change + loudness'))}</div>
+          <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+            <button class="btn primary" data-cut="${cand.start}">${esc(L('قصّي الشورت', 'Cut the short'))}</button>
+            <a class="btn" download="thumbnail-${cand.start}.jpg" href="${thumbs[i]}">${esc(L('نزّلي الصورة المصغّرة', 'Download the thumbnail'))}</a>
+          </div>
+          <div class="muted" data-cut-status="${cand.start}" style="font-size:12px;margin-top:6px"></div>
+          <div data-cut-out="${cand.start}" style="margin-top:8px"></div>
         </div>
       </div>`).join('');
+
+    listEl.querySelectorAll('[data-cut]').forEach((btn) => {
+      btn.onclick = async () => {
+        const start = Number(btn.dataset.cut);
+        const status = listEl.querySelector(`[data-cut-status="${start}"]`);
+        const out = listEl.querySelector(`[data-cut-out="${start}"]`);
+        if (!webcodecsSupported()) {
+          status.textContent = L('المتصفح ده مش بيدعم التصدير من غير سيرفر.', 'This browser does not support in-browser export.');
+          return;
+        }
+        const words = String(textEl.value || '').trim();
+        const chunks = words ? words.split(/[.!؟\n]+/).map((x) => x.trim()).filter(Boolean) : [];
+        const textClips = chunks.map((chunk, index) => ({
+          start: (index * clipLength) / Math.max(1, chunks.length),
+          duration: clipLength / Math.max(1, chunks.length),
+          text: chunk,
+        }));
+        status.textContent = L('بيتصدّر الشورت…', 'Cutting the short…');
+        out.innerHTML = '';
+        try {
+          const res = await exportProjectMp4([{
+            videoUrl: url,
+            duration: clipLength,
+            speed: 1,
+            sourceStart: start,
+          }], {
+            width: 720,
+            height: 1280,
+            fps: 30,
+            textClips,
+            onProgress: (p) => {
+              const pct = p && typeof p.percent === 'number' ? p.percent : 0;
+              status.textContent = `${L('بيتصدّر الشورت…', 'Cutting the short…')} ${pct}%`;
+            },
+          });
+          status.textContent = `${L('جاهز', 'Ready')} · 720×1280 · ${res.durationSeconds}${L('ث', 's')} · ${(res.blob.size / 1048576).toFixed(1)} MB · ${L('قص من الوسط', 'centre crop to 9:16')}`;
+          const src = URL.createObjectURL(res.blob);
+          out.innerHTML = `<video controls playsinline style="width:100%;max-width:220px;border-radius:10px;background:#000" src="${src}"></video>`;
+          const dl = document.createElement('button');
+          dl.className = 'btn primary';
+          dl.style.marginTop = '6px';
+          dl.textContent = L('حمّلي الشورت', 'Download the short');
+          dl.onclick = () => downloadBlob(res.blob, `short-${start}s-9x16.mp4`);
+          out.appendChild(dl);
+        } catch (err) {
+          status.textContent = `${L('فشل القص', 'Cutting failed')}: ${err && err.message ? err.message : err}`;
+        }
+      };
+    });
 
     statusEl.textContent += ` · ${L('التقدير بيعتمد على الصورة والصوت، مش على فهم الكلام.', 'The score uses picture and sound, not an understanding of the speech.')}`;
   };
