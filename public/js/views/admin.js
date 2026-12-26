@@ -163,12 +163,43 @@ export async function renderAdmin(ctx) {
 
   const loadProviders = async () => {
     const res = await api.get('/api/admin/providers').catch(() => ({ providers: [] }));
-    view.querySelector('#adm-providers').innerHTML = res.providers.length
-      ? res.providers.map((p) => `<div style="font-size:12px;padding:5px 0;border-top:1px solid rgba(255,255,255,.06)">
-          <b>${esc(p.provider)}</b> · ${esc(p.email || p.userId)} · ${esc(p.status)}
+    const el = view.querySelector('#adm-providers');
+    el.innerHTML = res.providers.length
+      ? res.providers.map((p) => `<div style="font-size:12px;padding:6px 0;border-top:1px solid rgba(255,255,255,.06)">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <b>${esc(p.provider)}</b> · ${esc(p.email || p.userId)} · <span class="pill">${esc(p.status)}</span>
+            <button class="btn" data-ptest="${esc(p.id)}" style="padding:2px 8px;font-size:11px">${esc(L('اختبر', 'Test'))}</button>
+            <button class="btn" data-pdel="${esc(p.id)}" style="padding:2px 8px;font-size:11px">${esc(L('امسح', 'Remove'))}</button>
+            <span class="muted" data-pres="${esc(p.id)}" style="font-size:11px"></span>
+          </div>
           ${p.lastError ? `<div class="muted" style="font-size:11px">${esc(String(p.lastError).slice(0, 160))}</div>` : ''}
         </div>`).join('')
       : `<p class="muted" style="font-size:12.5px">${esc(L('مفيش مزوّدين متصلين.', 'No providers connected.'))}</p>`;
+    el.querySelectorAll('[data-ptest]').forEach((btn) => {
+      btn.onclick = async () => {
+        const resEl = el.querySelector(`[data-pres="${btn.dataset.ptest}"]`);
+        btn.disabled = true;
+        resEl.textContent = L('بيختبر…', 'testing…');
+        try {
+          const r = await api.post(`/api/admin/providers/${btn.dataset.ptest}/test`, {});
+          resEl.textContent = r.ok ? L('شغال', 'works') : `${L('فشل', 'failed')}: ${r.detail || ''}`;
+          await loadProviders();
+        } catch (err) {
+          resEl.textContent = err.message || 'error';
+        }
+      };
+    });
+    el.querySelectorAll('[data-pdel]').forEach((btn) => {
+      btn.onclick = async () => {
+        btn.disabled = true;
+        try {
+          await api.del(`/api/admin/providers/${btn.dataset.pdel}`);
+          await loadProviders();
+        } catch (err) {
+          btn.textContent = err.message || 'error';
+        }
+      };
+    });
   };
 
   const loadLogs = async () => {
