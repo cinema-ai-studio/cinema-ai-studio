@@ -96,6 +96,15 @@ export async function renderTimeline(ctx) {
   }
   const project = data.project;
   let timeline = fromProject(project);
+  let droppedSessionClips = 0;
+  for (const track of timeline.tracks) {
+    const kept = track.clips.filter((c) => {
+      const sessionOnly = typeof c.url === 'string' && c.url.startsWith('blob:');
+      if (sessionOnly) droppedSessionClips += 1;
+      return !sessionOnly;
+    });
+    track.clips = kept;
+  }
   let selected = null;
   const undoStack = [];
   const redoStack = [];
@@ -129,6 +138,7 @@ export async function renderTimeline(ctx) {
           </select>
           <button class="btn" id="tl-add-music">${esc(L('أضيفي للمسار الصوتي', 'Add to the audio lane'))}</button>
         </div>
+        ${droppedSessionClips ? `<p class="muted" style="font-size:12px;margin:8px 0 0;color:#ffb86b">${esc(L('مقطع الفيديو الثاني كان متحدد من الجلسة اللي فاتت ومش محفوظ، لازم تختاريه تاني.', 'A second-track clip was picked in an earlier session and is not stored, so it was removed. Pick the file again.'))}</p>` : ''}
         <div class="muted" id="tl-export-progress" style="font-size:12.5px;margin-top:8px"></div>
         <div id="tl-export-out" style="margin-top:8px"></div>
         <div id="tl-nudge" style="display:none;gap:6px;flex-wrap:wrap;margin-top:10px;align-items:center"></div>
@@ -372,12 +382,28 @@ export async function renderTimeline(ctx) {
     const second = timeline.tracks.find((t) => t.kind === 'video' && t.name === 'Video 2');
     if (!second) return;
     pushUndo();
+    // A blob: URL dies with the page, so the overlay picture would be gone on the next visit.
+    // Small clips are stored inline instead, which survives a reload and the export reads it back.
+    let storedUrl = url;
+    if (file.size <= 1_500_000) {
+      try {
+        storedUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+      } catch {
+        storedUrl = url;
+      }
+    }
     second.clips.push({
       id: uid('clip'),
       label: (file.name || 'overlay').slice(0, 24),
       start: 0,
       duration: Math.round(Math.min(duration, 6) * 10) / 10,
-      url,
+      url: storedUrl,
+      sessionOnly: storedUrl === url,
     });
     renderLanes();
     scheduleSave();
@@ -415,7 +441,8 @@ export async function renderTimeline(ctx) {
     const audioTracks = (audioTrack ? audioTrack.clips : [])
       .filter((c) => c.url)
       .map((c) => ({ url: c.url, start: c.start, volume: Number.isFinite(c.volume) ? c.volume : 0.2, loop: true }));
-    progressEl.textContent = L('بيتصدّر…', 'Exporting…');
+    const overlayNote = overlayClip ? L('مسار فيديو ثاني', 'second video track') : L('مفيش مسار فيديو ثاني', 'no second video track');
+    progressEl.textContent = `${L('بيتصدّر', 'Exporting')}: ${scenes.length} ${L('مقطع', 'clips')} · ${textClips.length} ${L('نص', 'text clips')} · ${overlayNote} · ${audioTracks.length} ${L('صوت', 'audio tracks')}`;
     outEl.innerHTML = '';
     try {
       const res = await exportProjectMp4(scenes, {
