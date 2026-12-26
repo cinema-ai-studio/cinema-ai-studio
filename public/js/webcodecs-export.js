@@ -318,6 +318,80 @@ export async function exportProjectMp4(scenes, opts = {}) {
     ctx2d.restore();
   };
 
+  // Overlay video track (the second video lane in the timeline): drawn over the main picture with
+  // its own start time, length and opacity. Loaded once, seeked per frame like the main clips.
+  const overlayCfg = opts.overlay && opts.overlay.url ? opts.overlay : null;
+  let overlayVideo = null;
+  if (overlayCfg) {
+    try {
+      overlayVideo = await loadVideo(overlayCfg.url);
+    } catch {
+      overlayVideo = null;
+      onProgress({ phase: 'overlay-failed' });
+    }
+  }
+
+  // Text lane: each clip has a start, a duration and its words. Drawn into the frame that is
+  // encoded, so the words are in the file and not only on the timeline.
+  const textClips = Array.isArray(opts.textClips) ? opts.textClips.filter((c) => c && c.text) : [];
+  const drawTextClips = (timeSeconds) => {
+    for (const clip of textClips) {
+      const start = Number(clip.start) || 0;
+      const dur = Math.max(0.2, Number(clip.duration) || 2);
+      if (timeSeconds < start || timeSeconds >= start + dur) continue;
+      const size = Math.max(14, Math.round(Number(clip.size) || width * 0.045));
+      ctx2d.save();
+      ctx2d.font = `700 ${size}px "Cairo", "Segoe UI", sans-serif`;
+      ctx2d.textAlign = 'center';
+      ctx2d.textBaseline = 'middle';
+      const maxWidth = width * 0.86;
+      const words = String(clip.text).split(/\s+/);
+      const lines = [];
+      let line = '';
+      for (const word of words) {
+        const candidate = line ? `${line} ${word}` : word;
+        if (ctx2d.measureText(candidate).width > maxWidth && line) {
+          lines.push(line);
+          line = word;
+        } else {
+          line = candidate;
+        }
+      }
+      if (line) lines.push(line);
+      const lineHeight = size * 1.25;
+      const blockHeight = lines.length * lineHeight;
+      const cy = clip.position === 'top' ? height * 0.12 + blockHeight / 2 : height * 0.88 - blockHeight / 2;
+      // a dark plate behind the words so they stay readable over any picture
+      ctx2d.fillStyle = 'rgba(0,0,0,0.45)';
+      const padX = size * 0.6;
+      const widest = Math.min(maxWidth, Math.max(...lines.map((l) => ctx2d.measureText(l).width)) + padX * 2);
+      ctx2d.fillRect((width - widest) / 2, cy - blockHeight / 2 - size * 0.35, widest, blockHeight + size * 0.7);
+      ctx2d.fillStyle = clip.color || '#ffffff';
+      lines.forEach((l, i) => {
+        ctx2d.fillText(l, width / 2, cy - blockHeight / 2 + lineHeight * (i + 0.5));
+      });
+      ctx2d.restore();
+    }
+  };
+
+  const drawOverlay = async (timeSeconds) => {
+    if (!overlayVideo) return;
+    const start = Number(overlayCfg.start) || 0;
+    const dur = Math.max(0.2, Number(overlayCfg.duration) || 3);
+    if (timeSeconds < start || timeSeconds >= start + dur) return;
+    await seekTo(overlayVideo, Math.max(0, timeSeconds - start));
+    const vw = overlayVideo.videoWidth || width;
+    const vh = overlayVideo.videoHeight || height;
+    const scale = Math.max(0.15, Math.min(1, Number(overlayCfg.scale) || 0.32));
+    const ow = width * scale;
+    const oh = ow * (vh / vw);
+    const margin = Math.round(width * 0.03);
+    ctx2d.save();
+    ctx2d.globalAlpha = Math.max(0, Math.min(1, Number(overlayCfg.opacity) || 1));
+    ctx2d.drawImage(overlayVideo, width - ow - margin, margin, ow, oh);
+    ctx2d.restore();
+  };
+
   const shakeAt = (frameNo) => {
     if (!shakeAmount) return { x: 0, y: 0 };
     const t = frameNo / 3;
@@ -414,6 +488,9 @@ export async function exportProjectMp4(scenes, opts = {}) {
       } else {
         paint(video, scene, 1, f);
       }
+      const timeSeconds = frameIndex / fps;
+      await drawOverlay(timeSeconds);
+      drawTextClips(timeSeconds);
       finishFrame(f);
       if (motionBlur && prevFrameCtx) {
         ctx2d.save();
@@ -440,6 +517,14 @@ export async function exportProjectMp4(scenes, opts = {}) {
     renderedScenes += 1;
   }
 
+  if (overlayVideo) {
+    try {
+      overlayVideo.removeAttribute('src');
+      overlayVideo.load();
+    } catch {
+      /* already torn down */
+    }
+  }
   for (const clip of clips) {
     if (!clip) continue;
     try {

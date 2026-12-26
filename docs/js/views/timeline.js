@@ -2,9 +2,10 @@
 // Two ways to move a clip: drag it on a computer, or tap it and use the nudge buttons on a phone.
 // Undo and autosave are built in from the start, because losing an edit is the thing people notice.
 
-import { api } from '../api.js?v=my37n7lh';
-import { esc } from '../ui.js?v=my37n7lh';
-import { getLocale } from '../i18n.js?v=my37n7lh';
+import { api } from '../api.js?v=my478yww';
+import { esc } from '../ui.js?v=my478yww';
+import { getLocale } from '../i18n.js?v=my478yww';
+import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my478yww';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 const PX_PER_SECOND = 46;
@@ -114,7 +115,12 @@ export async function renderTimeline(ctx) {
           <span style="flex:1"></span>
           <button class="btn" id="tl-zoom-out">−</button>
           <button class="btn" id="tl-zoom-in">+</button>
+          <button class="btn" id="tl-add-video">+ ${esc(L('مسار فيديو ثاني', 'Second video track'))}</button>
+          <button class="btn primary" id="tl-export">${esc(L('تصدير من الخط الزمني', 'Export from the timeline'))}</button>
+          <input id="tl-overlay-file" type="file" accept="video/*" style="display:none" />
         </div>
+        <div class="muted" id="tl-export-progress" style="font-size:12.5px;margin-top:8px"></div>
+        <div id="tl-export-out" style="margin-top:8px"></div>
         <div id="tl-nudge" style="display:none;gap:6px;flex-wrap:wrap;margin-top:10px;align-items:center"></div>
         <p class="muted" style="font-size:12px;margin:10px 0 0">
           ${esc(L(
@@ -294,6 +300,119 @@ export async function renderTimeline(ctx) {
   };
   view.querySelector('#tl-zoom-in').onclick = () => { zoom = Math.min(3, zoom + 0.25); renderLanes(); };
   view.querySelector('#tl-zoom-out').onclick = () => { zoom = Math.max(0.5, zoom - 0.25); renderLanes(); };
+
+  const overlayInput = view.querySelector('#tl-overlay-file');
+  const progressEl = view.querySelector('#tl-export-progress');
+  const outEl = view.querySelector('#tl-export-out');
+
+  view.querySelector('#tl-add-video').onclick = () => {
+    pushUndo();
+    let second = timeline.tracks.find((t) => t.kind === 'video' && t.name === 'Video 2');
+    if (!second) {
+      second = { id: uid('trk'), kind: 'video', name: 'Video 2', clips: [] };
+      timeline.tracks.push(second);
+      renderLanes();
+      scheduleSave();
+    }
+    overlayInput.click();
+  };
+
+  overlayInput.onchange = async () => {
+    const file = overlayInput.files && overlayInput.files[0];
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    const probe = document.createElement('video');
+    probe.muted = true;
+    probe.playsInline = true;
+    probe.src = url;
+    await new Promise((resolve) => {
+      probe.onloadeddata = resolve;
+      probe.onerror = resolve;
+      setTimeout(resolve, 6000);
+    });
+    let duration = probe.duration;
+    if (!Number.isFinite(duration) || duration <= 0) {
+      await new Promise((resolve) => {
+        probe.onseeked = resolve;
+        probe.currentTime = 1e6;
+        setTimeout(resolve, 2500);
+      });
+      duration = Number.isFinite(probe.duration) ? probe.duration : 3;
+    }
+    const second = timeline.tracks.find((t) => t.kind === 'video' && t.name === 'Video 2');
+    if (!second) return;
+    pushUndo();
+    second.clips.push({
+      id: uid('clip'),
+      label: (file.name || 'overlay').slice(0, 24),
+      start: 0,
+      duration: Math.round(Math.min(duration, 6) * 10) / 10,
+      url,
+    });
+    renderLanes();
+    scheduleSave();
+  };
+
+  view.querySelector('#tl-export').onclick = async () => {
+    if (!webcodecsSupported()) {
+      progressEl.textContent = L(
+        'المتصفح ده مش بيدعم التصدير من غير سيرفر. جرّبي Chrome أو Edge.',
+        'This browser does not support in-browser export. Try Chrome or Edge.',
+      );
+      return;
+    }
+    const videoTracks = timeline.tracks.filter((t) => t.kind === 'video');
+    const main = videoTracks.find((t) => t.name !== 'Video 2') || videoTracks[0];
+    const overlayTrack = videoTracks.find((t) => t !== main);
+    const scenes = (main ? main.clips : [])
+      .filter((c) => c.url)
+      .sort((a, b) => a.start - b.start)
+      .map((c) => ({ videoUrl: c.url, duration: c.duration, speed: 1, gradeFilter: c.grade || 'none' }));
+    if (!scenes.length) {
+      progressEl.textContent = L('مفيش مقاطع فيديو في الخط الزمني.', 'There are no video clips on the timeline.');
+      return;
+    }
+    const aspect = String(project.aspect || '16:9');
+    const sizes = { '9:16': [720, 1280], '16:9': [1280, 720], '1:1': [1080, 1080], '4:5': [864, 1080] };
+    const [width, height] = sizes[aspect] || sizes['16:9'];
+    const overlayClip = overlayTrack && overlayTrack.clips[0]
+      ? { url: overlayTrack.clips[0].url, start: overlayTrack.clips[0].start, duration: overlayTrack.clips[0].duration, scale: 0.32, opacity: 1 }
+      : null;
+    const textClips = (timeline.tracks.find((t) => t.kind === 'text') || { clips: [] }).clips
+      .filter((c) => c.text)
+      .map((c) => ({ start: c.start, duration: c.duration, text: c.text }));
+    const audioTrack = timeline.tracks.find((t) => t.kind === 'audio');
+    const audioTracks = (audioTrack ? audioTrack.clips : [])
+      .filter((c) => c.url)
+      .map((c) => ({ url: c.url, start: c.start, volume: Number.isFinite(c.volume) ? c.volume : 0.2, loop: true }));
+    progressEl.textContent = L('بيتصدّر…', 'Exporting…');
+    outEl.innerHTML = '';
+    try {
+      const res = await exportProjectMp4(scenes, {
+        width,
+        height,
+        fps: 30,
+        overlay: overlayClip,
+        textClips,
+        audio: audioTracks.length ? { tracks: audioTracks } : undefined,
+        onProgress: (p) => {
+          const pct = p && typeof p.percent === 'number' ? p.percent : 0;
+          progressEl.textContent = `${L('بيتصدّر…', 'Exporting…')} ${pct}%`;
+        },
+      });
+      progressEl.textContent = `${L('خلص', 'Done')}: ${width}×${height} · ${(res.blob.size / 1048576).toFixed(1)} MB · ${res.durationSeconds}${L(' ثانية', 's')} · ${res.scenes} ${L('مقطع', 'clips')}`;
+      const url = URL.createObjectURL(res.blob);
+      outEl.innerHTML = `<video controls playsinline style="width:100%;max-width:360px;border-radius:12px;background:#000" src="${url}"></video>`;
+      const btn = document.createElement('button');
+      btn.className = 'btn primary';
+      btn.style.marginTop = '8px';
+      btn.textContent = L('حمّلي الملف', 'Download the file');
+      btn.onclick = () => downloadBlob(res.blob, `${(project.title || 'timeline').replace(/[^\w\u0600-\u06FF-]+/g, '-').slice(0, 40)}-timeline.mp4`);
+      outEl.appendChild(btn);
+    } catch (err) {
+      progressEl.textContent = `${L('فشل التصدير', 'Export failed')}: ${err && err.message ? err.message : err}`;
+    }
+  };
 
   renderLanes();
   return () => { if (saveTimer) clearTimeout(saveTimer); };
