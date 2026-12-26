@@ -12,3 +12,10 @@ code = code
   .replace(/from '\.\.\/server\//g, "from '../../../server/");
 fs.writeFileSync(OUT, code);
 console.log(`edge function synced from ${SRC}`);
+
+// Local modules that app-edge.js imports must be copied beside it, or the edge bundle fails to resolve them.
+for (const extra of ['totp.js', 'db.js', 'crypto.js']) {
+  const from = `worker/${extra}`;
+  const to = `supabase/functions/app/${extra}`;
+  if (fs.existsSync(from)) fs.copyFileSync(from, to);
+}
