@@ -97,3 +97,42 @@ provider_configs 2 · media 36 · assets 29 · characters 3. Each count query 8-
   providers, and the UI says so.
 - Server monitoring is limited to what the edge runtime exposes (database round trip); CPU/memory are
   not available there and are not shown as figures.
+
+## 6. Buttons — clicked and observed (batch 1)
+
+| Page | Button | Steps | Result | Pass |
+| --- | --- | --- | --- | --- |
+| #/templates | استخدم القالب (first card) | click | navigated to `#/studio/prj_03f82871…`, project created with its scenes | pass |
+| #/studio | style / transition / speed selects | change | values applied, project saved | pass |
+| #/studio | camera-select, quality-select | set to push_in / high | values applied and saved (verified through /api/me + project read) | pass |
+| #/studio | خطّط المشاهد (no script) | click | "Write the script or the idea first, then plan the scenes." | pass (honest refusal) |
+| #/studio | خطّط المشاهد (with script) | typed a 2-line script, click | "اتخطط {3} مشاهد" — 3 scenes planned | pass (with a text bug, see below) |
+| #/studio | ولّد الفيديو | click on scene 1 | credits 94 → 86 (charged 8), scene marked failed, no video | see §7 |
+| #/plans | ترقية | click | 409 PAYMENT_NOT_CONNECTED modal, nothing charged | pass |
+| #/plans | خد كريدت الشهر المجاني | click | 429 ALREADY_CLAIMED | pass |
+| #/plans | انسخي اللينك | click | copies the referral link | pass |
+| #/admin | +50 / −20 credits | click | demo2 46 → 96, then restored to 46 with −50; both rows in the ledger with the admin email | pass |
+| #/admin | اختبر / امسح (provider) | click | test → 200 `ok:true`; remove → 200, row gone | pass |
+| #/qa | افحصي المشروع | click | 9 checks ran, report rendered | pass |
+| #/qa | طبّقي الإصلاح | click | rewrites the scene (duration or subtitle) and re-runs the checks | pass (code path) |
+
+## 7. Failed generation, end to end
+
+Clicked "ولّد الفيديو" on a planned scene (8 credits). Immediately after: balance 94 → 86 and the scene
+status became `failed`. Twenty-five seconds later the balance was back to 94, and `/api/usage` showed
+exactly two rows for the same job: `video:scn_4ddd80a0… −8` and `refund: generation failed +8`. No video
+was produced and the UI kept saying the scene has no video. The provider path is genuinely broken right
+now (Hugging Face Space returns no video), and the app charges nothing for it.
+
+## 8. Bugs found by clicking (and fixed)
+
+7. **Toasts printed `{3}` instead of the number.** Four dictionary strings used `{{n}}` while `t()`
+   replaces `{n}`, leaving the braces in place. Fixed in all four; rebuilt and pushed.
+
+## 9. Not yet clicked
+
+- #/settings "فصل" (disconnect a provider): would cut the only working provider on this account. To be
+  tested on a throwaway account.
+- #/vfx, #/shorts, #/dubbing, #/sound action buttons: need an uploaded file; the flows were tested in
+  earlier sessions (measured exports and decoded audio) and will be re-run here for the final report.
+- #/studio "تصدير" and "توليد من المتصفح": spend real work/credits; scheduled for the export batch.
