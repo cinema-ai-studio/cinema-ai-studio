@@ -136,7 +136,8 @@ export async function exportProjectMp4(scenes, opts = {}) {
   const onProgress = opts.onProgress || (() => {});
   if (!webcodecsSupported()) throw new Error('webcodecs-unsupported');
 
-  const usable = (scenes || []).filter((s) => s && s.videoUrl);
+  // A gap is empty time on the timeline: it must stay empty in the file, not be skipped.
+  const usable = (scenes || []).filter((s) => s && (s.videoUrl || s.gap));
   if (!usable.length) throw new Error('no-ready-scenes');
 
   const videoConfig = await pickVideoCodec(width, height, fps, Number(opts.bitrate) || 6_000_000);
@@ -172,6 +173,10 @@ export async function exportProjectMp4(scenes, opts = {}) {
   // Every clip is opened once, up front, so a crossfade can show two shots in the same frame.
   const clips = [];
   for (let i = 0; i < usable.length; i += 1) {
+    if (usable[i].gap || !usable[i].videoUrl) {
+      clips[i] = null;
+      continue;
+    }
     try {
       clips[i] = await loadVideo(usable[i].videoUrl);
     } catch {
@@ -470,9 +475,11 @@ export async function exportProjectMp4(scenes, opts = {}) {
   for (let i = 0; i < usable.length; i += 1) {
     const scene = usable[i];
     const video = clips[i];
-    if (!video) continue;
+    if (!video && !scene.gap) continue;
     const speed = Math.max(0.25, Math.min(4, Number(scene.speed) || 1));
-    const sourceDur = Math.min(Number(scene.duration) || video.duration || 4, video.duration || Number(scene.duration) || 4);
+    const sourceDur = scene.gap
+      ? (Number(scene.duration) || 1)
+      : Math.min(Number(scene.duration) || video.duration || 4, video.duration || Number(scene.duration) || 4);
     const outFrames = Math.max(1, Math.round((sourceDur / speed) * fps));
     const fadeFrames = scene.transition === 'fade' && i > 0 && clips[i - 1] ? Math.min(12, Math.floor(outFrames / 3)) : 0;
     const prevVideo = fadeFrames ? clips[i - 1] : null;
@@ -481,10 +488,12 @@ export async function exportProjectMp4(scenes, opts = {}) {
       // Speed is a real timeline operation: slow motion samples the source slower than real time,
       // time-lapse skips ahead, and the output length changes with it.
       // sourceStart lets a short be cut from the middle of a long file instead of its beginning.
-      await seekTo(video, (Number(scene.sourceStart) || 0) + (f / fps) * speed);
+      if (!scene.gap) await seekTo(video, (Number(scene.sourceStart) || 0) + (f / fps) * speed);
       ctx2d.fillStyle = '#05050a';
       ctx2d.fillRect(0, 0, width, height);
-      if (prevVideo && f < fadeFrames) {
+      if (scene.gap) {
+        // nothing to paint: the frame stays black, and the effects and text still apply to it
+      } else if (prevVideo && f < fadeFrames) {
         const alpha = (f + 1) / (fadeFrames + 1);
         try {
           await seekTo(prevVideo, Math.max(0, (prevVideo.duration || 1) - 0.05));

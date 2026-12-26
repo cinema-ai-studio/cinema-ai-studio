@@ -2,10 +2,10 @@
 // Two ways to move a clip: drag it on a computer, or tap it and use the nudge buttons on a phone.
 // Undo and autosave are built in from the start, because losing an edit is the thing people notice.
 
-import { api } from '../api.js?v=my4hypg3';
-import { esc } from '../ui.js?v=my4hypg3';
-import { getLocale } from '../i18n.js?v=my4hypg3';
-import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my4hypg3';
+import { api } from '../api.js?v=my4i2tko';
+import { esc } from '../ui.js?v=my4i2tko';
+import { getLocale } from '../i18n.js?v=my4i2tko';
+import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my4i2tko';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 const PX_PER_SECOND = 46;
@@ -426,10 +426,20 @@ export async function renderTimeline(ctx) {
     const videoTracks = timeline.tracks.filter((t) => t.kind === 'video');
     const main = videoTracks.find((t) => t.name !== 'Video 2') || videoTracks[0];
     const overlayTrack = videoTracks.find((t) => t !== main);
-    const scenes = (main ? main.clips : [])
+    const ordered = (main ? main.clips : [])
       .filter((c) => c.url)
-      .sort((a, b) => a.start - b.start)
-      .map((c) => ({ videoUrl: c.url, duration: c.duration, speed: 1, gradeFilter: c.grade || 'none' }));
+      .sort((a, b) => a.start - b.start);
+    // Empty space on the lane becomes empty (black) time in the file instead of being skipped.
+    const scenes = [];
+    let cursor = 0;
+    for (const clip of ordered) {
+      const start = Number(clip.start) || 0;
+      if (start > cursor + 0.05) {
+        scenes.push({ gap: true, duration: Math.round((start - cursor) * 10) / 10 });
+      }
+      scenes.push({ videoUrl: clip.url, duration: Number(clip.duration) || 4, speed: 1, gradeFilter: clip.grade || 'none' });
+      cursor = start + (Number(clip.duration) || 4);
+    }
     if (!scenes.length) {
       progressEl.textContent = L('مفيش مقاطع فيديو في الخط الزمني.', 'There are no video clips on the timeline.');
       return;
