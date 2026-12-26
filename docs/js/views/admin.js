@@ -2,9 +2,9 @@
 // jobs, the credit ledger, provider configs. Nothing is seeded, and anything the runtime cannot
 // measure is written as what it is instead of a made-up figure.
 
-import { api } from '../api.js?v=my500g69';
-import { esc } from '../ui.js?v=my500g69';
-import { getLocale } from '../i18n.js?v=my500g69';
+import { api } from '../api.js?v=my505okm';
+import { esc } from '../ui.js?v=my505okm';
+import { getLocale } from '../i18n.js?v=my505okm';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
@@ -105,6 +105,7 @@ export async function renderAdmin(ctx) {
             <button class="btn" data-grant="-20" data-id="${esc(u.id)}" style="padding:3px 8px;font-size:11px">−20</button>
             <button class="btn" data-plan-cycle="1" data-id="${esc(u.id)}" data-plan="${esc(u.plan)}" style="padding:3px 8px;font-size:11px">${esc(L('تغيير الخطة', 'Change plan'))}</button>
             <button class="btn" data-toggle-admin="${u.admin ? 0 : 1}" data-id="${esc(u.id)}" style="padding:3px 8px;font-size:11px">${u.admin ? esc(L('شيل الأدمن', 'Remove admin')) : esc(L('خليه أدمن', 'Make admin'))}</button>
+            <button class="btn" data-delete-user="1" data-id="${esc(u.id)}" data-email="${esc(u.email)}" style="padding:3px 8px;font-size:11px">${esc(L('امسح الحساب', 'Delete'))}</button>
           </td></tr>`).join('')}
         </tbody>
       </table>`;
@@ -126,6 +127,18 @@ export async function renderAdmin(ctx) {
         btn.disabled = true;
         try {
           await api.post(`/api/admin/users/${btn.dataset.id}/plan`, { plan: next });
+          await loadUsers(view.querySelector('#adm-search').value);
+        } catch (err) {
+          btn.textContent = err.message || 'error';
+        }
+      };
+    });
+    el.querySelectorAll('[data-delete-user]').forEach((btn) => {
+      btn.onclick = async () => {
+        if (!window.confirm(L(`مسح حساب ${btn.dataset.email} وكل مشاريعه؟ مفيش رجوع.`, `Delete ${btn.dataset.email} and all their projects? This cannot be undone.`))) return;
+        btn.disabled = true;
+        try {
+          await api.del(`/api/admin/users/${btn.dataset.id}`);
           await loadUsers(view.querySelector('#adm-search').value);
         } catch (err) {
           btn.textContent = err.message || 'error';

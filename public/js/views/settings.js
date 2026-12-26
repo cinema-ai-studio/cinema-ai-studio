@@ -6,6 +6,7 @@ import { state, loadProviders } from '../app.js';
 export async function renderSettings(ctx) {
   const { view } = ctx;
   const data = await loadProviders();
+  const twofa = await api.get('/api/auth/2fa').catch(() => ({ enabled: false }));
   const configs = new Map(data.configs.map((c) => [c.provider, c]));
 
   view.innerHTML = `
@@ -13,6 +14,15 @@ export async function renderSettings(ctx) {
       <h2 style="margin:0 0 6px;font-size:22px">${esc(t('settings.title'))}</h2>
       <p class="card-sub" style="margin:0 0 14px">${esc(t('settings.sub'))}</p>
       <div class="notice blue"><div>${esc(t('settings.encrypted'))}</div></div>
+      <div class="card" style="margin-top:14px">
+        <div class="card-head"><h3>${esc(localized({ ar: 'التحقق بخطوتين', en: 'Two-factor authentication' }))}</h3>
+          <span class="pill">${twofa.enabled ? esc(localized({ ar: 'مفعّل', en: 'On' })) : esc(localized({ ar: 'مقفول', en: 'Off' }))}</span></div>
+        <p class="muted" style="font-size:12.5px;line-height:1.8;margin:0">
+          ${esc(localized({ ar: 'كود ٦ أرقام من تطبيق مصادقة (Google Authenticator أو أي تطبيق TOTP). الحساب مش هيفتح بالباسورد لوحده لما يكون مفعّل.', en: 'A 6-digit code from an authenticator app (Google Authenticator or any TOTP app). The password alone will not open the account once this is on.' }))}
+        </p>
+        <div id="twofa-box" style="margin-top:10px;font-size:12.5px"></div>
+      </div>
+
       <div class="grid" style="grid-template-columns:1fr;margin-top:16px">
         ${data.catalog.map((provider) => {
           const conf = configs.get(provider.id);
@@ -138,4 +148,55 @@ export async function renderSettings(ctx) {
       };
     }
   });
+
+  // --- two-factor setup / disable: the secret is shown once and the code is checked by the server
+  const box = view.querySelector('#twofa-box');
+  if (box) {
+    const renderState = (st) => {
+      if (st.stage === 'setup') {
+        box.innerHTML = `
+          <div class="notice blue" style="font-size:12px;line-height:1.8">
+            <div>${esc(localized({ ar: 'السر (اكتبيه في التطبيق مرة واحدة):', en: 'Secret (type it into the app once):' }))} <code style="user-select:all">${esc(st.secret)}</code></div>
+            <div style="direction:ltr;text-align:left;font-size:11px;margin-top:4px;word-break:break-all">${esc(st.otpauth)}</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">
+            <input class="input" id="twofa-code" maxlength="6" inputmode="numeric" placeholder="000000" style="max-width:140px" />
+            <button class="btn primary" id="twofa-enable">${esc(localized({ ar: 'تأكيد وتفعيل', en: 'Confirm and turn on' }))}</button>
+            <span class="muted" id="twofa-msg"></span>
+          </div>`;
+        box.querySelector('#twofa-enable').onclick = async () => {
+          const msg = box.querySelector('#twofa-msg');
+          try {
+            await api.post('/api/auth/2fa/enable', { code: box.querySelector('#twofa-code').value.trim() });
+            msg.textContent = localized({ ar: 'اتفعّل', en: 'Enabled' });
+            renderState({ stage: 'on' });
+          } catch (err) { msg.textContent = err.message || 'error'; }
+        };
+      } else if (st.stage === 'on') {
+        box.innerHTML = `
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <input class="input" id="twofa-off-code" maxlength="6" inputmode="numeric" placeholder="000000" style="max-width:140px" />
+            <button class="btn" id="twofa-disable">${esc(localized({ ar: 'اقفلي التحقق', en: 'Turn it off' }))}</button>
+            <span class="muted" id="twofa-msg"></span>
+          </div>`;
+        box.querySelector('#twofa-disable').onclick = async () => {
+          const msg = box.querySelector('#twofa-msg');
+          try {
+            await api.post('/api/auth/2fa/disable', { code: box.querySelector('#twofa-off-code').value.trim() });
+            msg.textContent = localized({ ar: 'اتقفل', en: 'Off' });
+            renderState({ stage: 'off' });
+          } catch (err) { msg.textContent = err.message || 'error'; }
+        };
+      } else {
+        box.innerHTML = `<button class="btn" id="twofa-start">${esc(localized({ ar: 'فعّلي التحقق بخطوتين', en: 'Turn on two-factor' }))}</button>`;
+        box.querySelector('#twofa-start').onclick = async () => {
+          try {
+            const res = await api.post('/api/auth/2fa/setup', {});
+            renderState({ stage: 'setup', secret: res.secret, otpauth: res.otpauth });
+          } catch (err) { box.textContent = err.message || 'error'; }
+        };
+      }
+    };
+    renderState({ stage: twofa.enabled ? 'on' : 'off' });
+  }
 }

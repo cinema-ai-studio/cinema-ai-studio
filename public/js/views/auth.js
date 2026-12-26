@@ -7,6 +7,37 @@ export function renderAuth(appEl, rerender) {
   let mode = hash.includes('register') ? 'register' : 'login';
   setLocale(getLocale());
 
+  function drawTwoFactor(ticket, errorBox, btn) {
+    appEl.querySelector('.auth-form').innerHTML = `
+      <h2>${esc(t('auth.signin'))}</h2>
+      <div class="field">
+        <label class="label">${esc(getLocale() === 'ar' ? 'كود التحقق (٦ أرقام)' : 'Verification code (6 digits)')}</label>
+        <input class="input" id="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" required />
+        <span class="hint">${esc(getLocale() === 'ar' ? 'الكود من تطبيق المصادقة على تليفونك.' : 'The code from your authenticator app.')}</span>
+      </div>
+      <div id="auth-error"></div>
+      <button class="btn primary" type="submit" style="width:100%;padding:13px">${esc(getLocale() === 'ar' ? 'دخول' : 'Sign in')}</button>`;
+    const form = appEl.querySelector('.auth-form');
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      const box = appEl.querySelector('#auth-error');
+      box.innerHTML = '';
+      const submit = form.querySelector('button[type=submit]');
+      submit.disabled = true;
+      try {
+        await api.post('/api/auth/login/2fa', { ticket, code: appEl.querySelector('#otp').value.trim() });
+        location.hash = '#/dashboard';
+        rerender();
+      } catch (err) {
+        const key = `error.${err.code}`;
+        const message = t(key) === key ? err.message : t(key);
+        box.innerHTML = `<div class="auth-error">${esc(message)}</div>`;
+      } finally {
+        submit.disabled = false;
+      }
+    };
+  }
+
   function draw() {
     appEl.innerHTML = `
       <div class="auth-wrap">
@@ -65,7 +96,12 @@ export function renderAuth(appEl, rerender) {
       btn.disabled = true;
       try {
         const path = mode === 'login' ? '/api/auth/login' : '/api/auth/register';
-        await api.post(path, { email, password, name, locale: getLocale() });
+        const res = await api.post(path, { email, password, name, locale: getLocale() });
+        if (res && res.twoFactorRequired) {
+          // The password was right, but the account is locked behind its authenticator code.
+          drawTwoFactor(res.ticket, errorBox, btn);
+          return;
+        }
         location.hash = '#/dashboard';
         rerender();
       } catch (err) {

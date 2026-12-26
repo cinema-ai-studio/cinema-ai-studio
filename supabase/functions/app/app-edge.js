@@ -3,6 +3,7 @@
 import { Hono } from 'npm:hono@4';
 import { getCookie, setCookie, deleteCookie } from 'npm:hono@4/cookie';
 import { all, get, run, ensureSchema } from './db.js';
+import { randomSecret, totpCode, verifyTotp } from './totp.js';
 import { hashPassword, verifyPassword, encryptJson, decryptJson, maskSecret, newId, randomToken } from './crypto.js';
 import { PROVIDER_CATALOG, catalogEntry, publicCatalog } from '../../../server/providers.js';
 import { TEMPLATES } from '../../../server/templates.js';
@@ -242,15 +243,140 @@ app.post('/api/auth/register', async (c) => {
   return json(c, { user, referral });
 });
 
+// Tables for login hardening, created on first use like the referral tables.
+async function ensureAuthTables(env) {
+  const statements = [
+    "CREATE TABLE IF NOT EXISTS login_attempts (id TEXT PRIMARY KEY, handle TEXT NOT NULL, ip TEXT, ok INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS login_tickets (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at TEXT NOT NULL, created_at TEXT NOT NULL)",
+  ];
+  for (const sql of statements) {
+    try {
+      if (env.PG) await env.PG.unsafe(sql);
+      else await env.DB.prepare(sql).run();
+    } catch (e) {
+      console.error('[auth-schema]', e.message);
+    }
+  }
+  for (const sql of [
+    'ALTER TABLE users ADD COLUMN twofa_secret TEXT',
+    'ALTER TABLE users ADD COLUMN twofa_enabled INTEGER NOT NULL DEFAULT 0',
+  ]) {
+    try {
+      if (env.PG) await env.PG.unsafe(sql);
+      else await env.DB.prepare(sql).run();
+    } catch { /* column already there */ }
+  }
+}
+
+const LOGIN_WINDOW_MINUTES = 15;
+const LOGIN_MAX_FAILURES = 8;
+
+function clientIp(c) {
+  return c.req.header('cf-connecting-ip') || (c.req.header('x-forwarded-for') || '').split(',')[0].trim() || 'unknown';
+}
+
+async function loginFailures(env, handle, ip) {
+  const since = new Date(Date.now() - LOGIN_WINDOW_MINUTES * 60000).toISOString();
+  const rows = await all(env, 'SELECT count(*) AS n FROM login_attempts WHERE ok = 0 AND created_at >= ? AND (handle = ? OR ip = ?)', [since, handle, ip]).catch(() => []);
+  return Number((rows[0] || {}).n || 0);
+}
+
 app.post('/api/auth/login', async (c) => {
   const { email, password } = await c.req.json().catch(() => ({}));
-  const row = await get(c.env, 'SELECT * FROM users WHERE lower(email) = lower(?)', [String(email || '').trim()]);
-  if (!row || !(await verifyPassword(String(password || ''), row.password_hash))) {
-    return err(c, 401, 'BAD_CREDENTIALS', 'Wrong email or password.');
+  const handle = String(email || '').trim().toLowerCase();
+  const ip = clientIp(c);
+  await ensureAuthTables(c.env);
+  const failures = await loginFailures(c.env, handle, ip);
+  if (failures >= LOGIN_MAX_FAILURES) {
+    return err(c, 429, 'TOO_MANY_ATTEMPTS',
+      `Too many failed sign-ins from here. Try again in ${LOGIN_WINDOW_MINUTES} minutes.`,
+      { retryAfterMinutes: LOGIN_WINDOW_MINUTES, failures });
+  }
+  const row = await get(c.env, 'SELECT * FROM users WHERE lower(email) = lower(?)', [handle]);
+  const passwordOk = row ? await verifyPassword(String(password || ''), row.password_hash) : false;
+  await run(c.env, 'INSERT INTO login_attempts (id, handle, ip, ok, created_at) VALUES (?,?,?,?,?)', [
+    newId('att_'), handle, ip, passwordOk ? 1 : 0, nowIso(),
+  ]).catch(() => {});
+  if (!passwordOk) {
+    return err(c, 401, 'BAD_CREDENTIALS', 'Wrong email or password.', { attemptsLeft: Math.max(0, LOGIN_MAX_FAILURES - failures - 1) });
+  }
+  // Second factor: the password alone never opens a session when 2FA is on.
+  if (Number(row.twofa_enabled) && row.twofa_secret) {
+    const ticketId = newId('tkt_');
+    await run(c.env, 'INSERT INTO login_tickets (id, user_id, expires_at, created_at) VALUES (?,?,?,?)', [
+      ticketId, row.id, new Date(Date.now() + 5 * 60000).toISOString(), nowIso(),
+    ]);
+    return json(c, { twoFactorRequired: true, ticket: ticketId, hint: 'Enter the 6-digit code from your authenticator app.' });
   }
   await startSession(c, row.id);
   const user = await get(c.env, 'SELECT id, email, name, locale, plan, credits, created_at FROM users WHERE id = ?', [row.id]);
   return json(c, { user });
+});
+
+app.post('/api/auth/login/2fa', async (c) => {
+  const { ticket, code } = await c.req.json().catch(() => ({}));
+  await ensureAuthTables(c.env);
+  const row = await get(c.env, 'SELECT * FROM login_tickets WHERE id = ?', [String(ticket || '')]);
+  if (!row) return err(c, 401, 'TICKET_INVALID', 'Start the sign-in again.');
+  if (new Date(row.expires_at).getTime() < Date.now()) {
+    await run(c.env, 'DELETE FROM login_tickets WHERE id = ?', [row.id]);
+    return err(c, 401, 'TICKET_EXPIRED', 'The code window expired. Sign in again.');
+  }
+  const user = await get(c.env, 'SELECT * FROM users WHERE id = ?', [row.user_id]);
+  if (!user || !user.twofa_secret) return err(c, 401, 'TICKET_INVALID', 'Start the sign-in again.');
+  if (!(await verifyTotp(user.twofa_secret, code))) {
+    return err(c, 401, 'CODE_WRONG', 'That code is not valid right now.');
+  }
+  await run(c.env, 'DELETE FROM login_tickets WHERE id = ?', [row.id]);
+  await startSession(c, user.id);
+  const safe = await get(c.env, 'SELECT id, email, name, locale, plan, credits, created_at FROM users WHERE id = ?', [user.id]);
+  return json(c, { user: safe });
+});
+
+app.get('/api/auth/2fa', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
+  await ensureAuthTables(c.env);
+  const row = await get(c.env, 'SELECT twofa_enabled, twofa_secret FROM users WHERE id = ?', [user.id]).catch(() => null);
+  return json(c, { enabled: !!Number(row?.twofa_enabled || 0), hasSecret: !!row?.twofa_secret });
+});
+
+app.post('/api/auth/2fa/setup', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
+  await ensureAuthTables(c.env);
+  const secret = randomSecret();
+  await run(c.env, 'UPDATE users SET twofa_secret = ?, twofa_enabled = 0 WHERE id = ?', [secret, user.id]);
+  const label = encodeURIComponent(`CINEMA AI STUDIO:${user.email}`);
+  return json(c, {
+    secret,
+    otpauth: `otpauth://totp/${label}?secret=${secret}&issuer=CINEMA%20AI%20STUDIO&digits=6&period=30`,
+    next: 'Scan it, then send the 6-digit code to /api/auth/2fa/enable',
+  });
+});
+
+app.post('/api/auth/2fa/enable', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
+  await ensureAuthTables(c.env);
+  const { code } = await c.req.json().catch(() => ({}));
+  const row = await get(c.env, 'SELECT twofa_secret FROM users WHERE id = ?', [user.id]).catch(() => null);
+  if (!row?.twofa_secret) return err(c, 400, 'NO_SECRET', 'Start the setup first.');
+  if (!(await verifyTotp(row.twofa_secret, code))) return err(c, 401, 'CODE_WRONG', 'That code is not valid right now.');
+  await run(c.env, 'UPDATE users SET twofa_enabled = 1 WHERE id = ?', [user.id]);
+  return json(c, { ok: true, enabled: true });
+});
+
+app.post('/api/auth/2fa/disable', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
+  await ensureAuthTables(c.env);
+  const { code } = await c.req.json().catch(() => ({}));
+  const row = await get(c.env, 'SELECT twofa_secret, twofa_enabled FROM users WHERE id = ?', [user.id]).catch(() => null);
+  if (!Number(row?.twofa_enabled || 0)) return json(c, { ok: true, enabled: false });
+  if (!(await verifyTotp(row.twofa_secret, code))) return err(c, 401, 'CODE_WRONG', 'That code is not valid right now.');
+  await run(c.env, 'UPDATE users SET twofa_enabled = 0, twofa_secret = NULL WHERE id = ?', [user.id]);
+  return json(c, { ok: true, enabled: false });
 });
 
 app.post('/api/auth/logout', async (c) => {
@@ -1433,6 +1559,35 @@ app.post('/api/admin/users/:id/admin', async (c) => {
   if (!makeAdmin && target.id === user.id) return err(c, 400, 'SELF', 'You cannot remove your own admin rights.');
   await run(c.env, 'UPDATE users SET admin = ? WHERE id = ?', [makeAdmin, target.id]);
   return json(c, { ok: true, admin: !!makeAdmin });
+});
+
+app.delete('/api/admin/users/:id', async (c) => {
+  const user = await requireAdmin(c);
+  if (!user) return FORBIDDEN(c);
+  const target = await get(c.env, 'SELECT id, email, admin FROM users WHERE id = ?', [c.req.param('id')]);
+  if (!target) return err(c, 404, 'NOT_FOUND', 'User not found.');
+  if (target.id === user.id) return err(c, 400, 'SELF', 'You cannot delete your own account from here.');
+  if (Number(target.admin)) {
+    const admins = await get(c.env, 'SELECT count(*) AS n FROM users WHERE admin = 1', []);
+    if (Number((admins || {}).n || 0) <= 1) return err(c, 400, 'LAST_ADMIN', 'This is the last admin account.');
+  }
+  // Everything that belongs to the account goes with it, so no orphan rows are left behind.
+  const owned = await all(c.env, 'SELECT id FROM projects WHERE user_id = ?', [target.id]).catch(() => []);
+  await run(c.env, 'DELETE FROM assets WHERE user_id = ?', [target.id]).catch(() => {});
+  await run(c.env, 'DELETE FROM media WHERE user_id = ?', [target.id]).catch(() => {});
+  await run(c.env, 'DELETE FROM jobs WHERE user_id = ?', [target.id]).catch(() => {});
+  await run(c.env, 'DELETE FROM projects WHERE user_id = ?', [target.id]).catch(() => {});
+  await run(c.env, 'DELETE FROM provider_configs WHERE user_id = ?', [target.id]).catch(() => {});
+  await run(c.env, 'DELETE FROM sessions WHERE user_id = ?', [target.id]).catch(() => {});
+  await run(c.env, 'DELETE FROM characters WHERE user_id = ?', [target.id]).catch(() => {});
+  await run(c.env, 'DELETE FROM referrals WHERE referrer_id = ? OR referred_id = ?', [target.id, target.id]).catch(() => {});
+  await run(c.env, 'DELETE FROM credit_ledger WHERE user_id = ?', [target.id]).catch(() => {});
+  await run(c.env, 'DELETE FROM users WHERE id = ?', [target.id]);
+  // A trace survives on the admin's own ledger, because the account itself is gone.
+  await run(c.env, 'INSERT INTO credit_ledger (id, user_id, delta, reason, job_id, created_at) VALUES (?,?,?,?,?,?)', [
+    newId('led_'), user.id, 0, `admin-deleted-user:${target.email} (${owned.length} projects)`, null, nowIso(),
+  ]);
+  return json(c, { ok: true, deleted: target.email, projects: owned.length });
 });
 
 app.get('/api/admin/jobs', async (c) => {
