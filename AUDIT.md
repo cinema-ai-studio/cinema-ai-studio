@@ -178,3 +178,17 @@ photo becomes a moving shot) as well as video clips.
 **Not yet verified:** after the fix, pressing the button on the stills project produced no visible file
 in the page within 60 s and no error toast. The next run has to watch the download and decode the file
 before this row can be marked as passing.
+
+## 13. Studio export — video verified, audio still missing
+
+Pressing "تصدير" then "ابدأ التصدير" on the ad project now produces a real file through the browser
+exporter: **720×1280, 9.00 s, 1,319,760 bytes**, frame mean luminance 181.8, path `webcodecs`.
+
+**Open defect:** the file has no audio track. The page's own toast says "the video downloaded but the
+browser could not record the sound with it", and decoding the produced bytes fails with
+`EncodingError: Unable to decode audio data`. The project does carry a music bed
+(`settings.musicTracks[0].url = audio/Ancient_Power_Of_Serpents.mp3`, and that URL fetches 721,023 bytes
+with status 200), and the export was taught to read `musicTracks` in this same run, so the mix step is
+where it breaks, not the lookup. The ad studio export earlier today did produce a file with 5 voices and
+a music track in the same browser, so this is specific to the studio's export options and has to be
+traced in the next run before the studio export can be marked as passing.
