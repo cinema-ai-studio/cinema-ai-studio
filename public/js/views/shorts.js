@@ -75,7 +75,7 @@ export async function renderShorts(ctx) {
       return;
     }
 
-    const step = 0.5;
+    const step = 0.75;
     const canvas = document.createElement('canvas');
     canvas.width = 160;
     canvas.height = 90;
@@ -86,7 +86,7 @@ export async function renderShorts(ctx) {
       await new Promise((resolve) => {
         video.onseeked = resolve;
         video.currentTime = Math.min(t, duration - 0.05);
-        setTimeout(resolve, 1200);
+        setTimeout(resolve, 400);
       });
       ctx2d.drawImage(video, 0, 0, canvas.width, canvas.height);
       const frame = ctx2d.getImageData(0, 0, canvas.width, canvas.height).data;
@@ -149,7 +149,7 @@ export async function renderShorts(ctx) {
       await new Promise((resolve) => {
         video.onseeked = resolve;
         video.currentTime = cand.start + 1;
-        setTimeout(resolve, 1500);
+        setTimeout(resolve, 800);
       });
       const shot = document.createElement('canvas');
       shot.width = 160;
