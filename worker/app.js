@@ -140,7 +140,7 @@ app.get('/api/me', async (c) => {
 
 app.put('/api/me', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   const { name, locale } = await c.req.json().catch(() => ({}));
   await run(c.env, 'UPDATE users SET name = ?, locale = ? WHERE id = ?', [
     name === undefined ? user.name : String(name).slice(0, 80),
@@ -154,7 +154,7 @@ app.put('/api/me', async (c) => {
 
 app.get('/api/providers', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   const rows = await all(c.env, 'SELECT * FROM provider_configs WHERE user_id = ?', [user.id]);
   const configs = [];
   for (const row of rows) {
@@ -172,7 +172,7 @@ app.get('/api/providers', async (c) => {
 
 app.put('/api/providers/:id', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   const entry = catalogEntry(c.req.param('id'));
   if (!entry) return err(c, 404, 'UNKNOWN_PROVIDER', 'Unknown provider.');
   if (entry.disabled) {
@@ -205,14 +205,14 @@ app.put('/api/providers/:id', async (c) => {
 
 app.delete('/api/providers/:id', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   await run(c.env, 'DELETE FROM provider_configs WHERE user_id = ? AND provider = ?', [user.id, c.req.param('id')]);
   return json(c, { ok: true });
 });
 
 app.post('/api/providers/:id/test', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   const entry = catalogEntry(c.req.param('id'));
   if (!entry) return err(c, 404, 'UNKNOWN_PROVIDER', 'Unknown provider.');
   const row = await get(c.env, 'SELECT * FROM provider_configs WHERE user_id = ? AND provider = ?', [user.id, entry.id]);
@@ -248,7 +248,7 @@ function projectJson(row) {
 
 app.get('/api/projects', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   const rows = await all(c.env, 'SELECT * FROM projects WHERE user_id = ? ORDER BY updated_at DESC', [user.id]);
   return json(c, {
     projects: rows.map((r) => {
@@ -265,7 +265,7 @@ app.get('/api/projects', async (c) => {
 
 app.post('/api/projects', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   const { title, aspect, template, locale, scenes: planned, characterId, characterRefUrl } = await c.req.json().catch(() => ({}));
   const tpl = TEMPLATES.find((t) => t.id === template);
   // A planned project (the social formats) arrives with its scenes already written.
@@ -312,7 +312,7 @@ app.post('/api/projects', async (c) => {
 
 app.get('/api/projects/:id', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   await tick(c.env);
   const row = await get(c.env, 'SELECT * FROM projects WHERE id = ? AND user_id = ?', [c.req.param('id'), user.id]);
   if (!row) return err(c, 404, 'NOT_FOUND', 'Project not found.');
@@ -330,7 +330,7 @@ app.get('/api/projects/:id', async (c) => {
 
 app.put('/api/projects/:id', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   const row = await get(c.env, 'SELECT * FROM projects WHERE id = ? AND user_id = ?', [c.req.param('id'), user.id]);
   if (!row) return err(c, 404, 'NOT_FOUND', 'Project not found.');
   const { title, aspect, scenes, settings, locale } = await c.req.json().catch(() => ({}));
@@ -355,7 +355,7 @@ app.put('/api/projects/:id', async (c) => {
 
 app.delete('/api/projects/:id', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   await run(c.env, 'DELETE FROM projects WHERE id = ? AND user_id = ?', [c.req.param('id'), user.id]);
   return json(c, { ok: true });
 });
@@ -388,7 +388,7 @@ app.get('/media/:id', async (c) => {
 
 app.post('/api/upload', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   const mime = c.req.header('content-type') || '';
   if (!/^image\/(png|jpe?g|webp|gif)/.test(mime)) return err(c, 400, 'BAD_TYPE', 'Only PNG, JPG, WEBP or GIF images can be uploaded.');
   const buf = new Uint8Array(await c.req.arrayBuffer());
@@ -428,7 +428,7 @@ async function pickProvider(c, userId, mode) {
 // The provider half is written from what the free Space accepts, not from what we wish it did.
 app.get('/api/capabilities', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   const row = await get(c.env, "SELECT provider FROM provider_configs WHERE user_id = ? AND status = 'connected' ORDER BY created_at DESC LIMIT 1", [user.id]);
   const provider = row?.provider || null;
   const space = provider === 'huggingface_space';
@@ -458,7 +458,7 @@ app.get('/api/capabilities', async (c) => {
 
 app.post('/api/plan', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   const body = await c.req.json().catch(() => ({}));
   const { projectId, script, maxScenes, style, camera, duration, transition } = body;
   const project = await get(c.env, 'SELECT * FROM projects WHERE id = ? AND user_id = ?', [projectId, user.id]);
@@ -488,7 +488,7 @@ app.post('/api/plan', async (c) => {
 
 app.post('/api/generate', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   const body = await c.req.json().catch(() => ({}));
   const { projectId, sceneId, mode, prompt, negativePrompt, duration, resolution, imageAssetId, style, cameraMove, quality } = body;
   const project = await get(c.env, 'SELECT * FROM projects WHERE id = ? AND user_id = ?', [projectId, user.id]);
@@ -543,7 +543,7 @@ app.post('/api/generate', async (c) => {
 
 app.post('/api/voiceover', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   const { projectId, sceneId, text, voice } = await c.req.json().catch(() => ({}));
   const project = await get(c.env, 'SELECT * FROM projects WHERE id = ? AND user_id = ?', [projectId, user.id]);
   if (!project) return err(c, 404, 'NOT_FOUND', 'Project not found.');
@@ -618,7 +618,7 @@ async function translateDubText(text, target) {
 
 app.post('/api/dub/translate', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   const { text, target } = await c.req.json().catch(() => ({}));
   const script = String(text || '').trim();
   if (!script) return err(c, 400, 'TEXT_REQUIRED', 'There is no text to translate.');
@@ -632,7 +632,7 @@ app.post('/api/dub/translate', async (c) => {
 
 app.post('/api/dub/synthesize', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   const { text, lang } = await c.req.json().catch(() => ({}));
   const script = String(text || '').trim();
   if (!script) return err(c, 400, 'TEXT_REQUIRED', 'There is no text to speak.');
@@ -667,7 +667,7 @@ app.post('/api/dub/synthesize', async (c) => {
 // does not grow into a megabyte of base64 that every page load has to carry.
 app.post('/api/projects/:id/overlay', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   const project = await get(c.env, 'SELECT * FROM projects WHERE id = ? AND user_id = ?', [c.req.param('id'), user.id]);
   if (!project) return err(c, 404, 'NOT_FOUND', 'Project not found.');
   const mime = c.req.header('content-type') || '';
@@ -686,21 +686,21 @@ app.post('/api/projects/:id/overlay', async (c) => {
 
 app.post('/api/music', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   return err(c, 409, 'MUSIC_REQUIRES_CONTAINER',
     'Background music is rendered with ffmpeg, which this free serverless host cannot run. It works on the container build of the app; nothing was charged.');
 });
 
 app.post('/api/projects/:id/export', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   return err(c, 409, 'EXPORT_REQUIRES_CONTAINER',
     'The final MP4 is rendered with ffmpeg, which this free serverless host cannot run. Nothing was charged.');
 });
 
 app.get('/api/jobs/:id', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   await tick(c.env);
   const job = await get(c.env, 'SELECT * FROM jobs WHERE id = ? AND user_id = ?', [c.req.param('id'), user.id]);
   if (!job) return err(c, 404, 'NOT_FOUND', 'Job not found.');
@@ -715,7 +715,7 @@ app.get('/api/jobs/:id', async (c) => {
 
 app.post('/api/jobs/:id/cancel', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   const job = await get(c.env, 'SELECT * FROM jobs WHERE id = ? AND user_id = ?', [c.req.param('id'), user.id]);
   if (!job) return err(c, 404, 'NOT_FOUND', 'Job not found.');
   if (job.status === 'succeeded') return err(c, 400, 'ALREADY_DONE', 'This job already finished.');
@@ -728,7 +728,7 @@ app.post('/api/jobs/:id/cancel', async (c) => {
 
 app.get('/api/projects/:id/subtitles', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   const project = await get(c.env, 'SELECT * FROM projects WHERE id = ? AND user_id = ?', [c.req.param('id'), user.id]);
   if (!project) return err(c, 404, 'NOT_FOUND', 'Project not found.');
   const cues = cuesFromScenes(JSON.parse(project.scenes || '[]'));
@@ -756,7 +756,7 @@ app.get('/api/formats', (c) =>
 
 app.post('/api/formats/plan', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   const body = await c.req.json().catch(() => ({}));
   // The provider turns Arabic text in a prompt into garbled on-screen letters, so the topic is
   // translated to English for the visual prompt while the narration stays in Arabic.
@@ -785,7 +785,7 @@ app.get('/api/director/modes', (c) => json(c, { modes: DIRECTOR_MODES }));
 
 app.post('/api/director/plan', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   const body = await c.req.json().catch(() => ({}));
   const idea = String(body.idea || '').trim();
   if (!idea) return err(c, 400, 'IDEA_REQUIRED', 'Write the idea first.');
@@ -816,7 +816,7 @@ app.post('/api/director/plan', async (c) => {
 // costs, and whether the connected provider can carry it at all.
 app.get('/api/longform/options', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   const row = await get(c.env, "SELECT provider FROM provider_configs WHERE user_id = ? AND status != 'disabled' ORDER BY created_at DESC LIMIT 1", [user.id]);
   const provider = row?.provider || null;
   const space = provider === 'huggingface_space';
@@ -897,7 +897,7 @@ function characterBlock(profile) {
 
 app.get('/api/characters', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   const rows = await all(c.env, 'SELECT * FROM characters WHERE user_id = ? ORDER BY created_at DESC', [user.id]);
   return json(c, {
     characters: rows.map((r) => ({
@@ -912,7 +912,7 @@ app.get('/api/characters', async (c) => {
 
 app.post('/api/characters', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   const body = await c.req.json().catch(() => ({}));
   const name = String(body.name || '').trim();
   if (!name) return err(c, 400, 'NAME_REQUIRED', 'Give the character a name.');
@@ -947,7 +947,7 @@ app.post('/api/characters', async (c) => {
 
 app.post('/api/characters/:id/translate', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   const row = await get(c.env, 'SELECT * FROM characters WHERE id = ? AND user_id = ?', [c.req.param('id'), user.id]);
   if (!row) return err(c, 404, 'NOT_FOUND', 'Character not found.');
   const profile = JSON.parse(row.profile || '{}');
@@ -964,7 +964,7 @@ app.post('/api/characters/:id/translate', async (c) => {
 
 app.delete('/api/characters/:id', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   await run(c.env, 'DELETE FROM characters WHERE id = ? AND user_id = ?', [c.req.param('id'), user.id]);
   return json(c, { ok: true });
 });
@@ -974,7 +974,7 @@ app.delete('/api/characters/:id', async (c) => {
 // hands the bytes here to be stored like any other clip.
 app.post('/api/projects/:id/scenes/:sceneId/attach', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   const body = await c.req.json().catch(() => ({}));
   const b64 = String(body.b64 || '');
   if (!b64) return err(c, 400, 'VIDEO_REQUIRED', 'No video was sent.');
@@ -1025,7 +1025,7 @@ app.get('/api/moods', (c) => json(c, { moods: ['calm', 'cinematic', 'upbeat', 's
 // involved, and the ledger keeps the grant visible next to every other credit movement.
 app.post('/api/credits/claim', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   const last = await get(c.env, "SELECT created_at FROM credit_ledger WHERE user_id = ? AND reason = 'monthly-grant' ORDER BY created_at DESC LIMIT 1", [user.id]);
   if (last) {
     const age = Date.now() - new Date(last.created_at).getTime();
@@ -1044,7 +1044,7 @@ app.post('/api/credits/claim', async (c) => {
 
 app.get('/api/plans', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   return json(c, {
     current: user.plan,
     credits: user.credits,
@@ -1059,7 +1059,7 @@ app.get('/api/plans', async (c) => {
 
 app.post('/api/plans/:id/upgrade', async (c) => {
   const user = await requireUser(c);
-  if (!user) return;
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
   return err(c, 409, 'PAYMENT_NOT_CONNECTED',
     'No payment method is connected to this account, so the plan was not changed and nothing was charged.',
     { missing: ['A payment provider key saved in settings'] });
