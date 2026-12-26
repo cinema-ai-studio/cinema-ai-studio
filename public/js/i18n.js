@@ -14,6 +14,7 @@ const DICT = {
     'nav.shorts': 'مصنع الشورتس',
     'nav.ads': 'استوديو الإعلانات',
     'nav.animate': 'AI Cartoon Animation Engine',
+    'nav.lipsync': 'Lip Sync Engine',
     'nav.adbuild': 'تجميع الإعلان',
     'nav.admin': 'لوحة الأدمن',
     'nav.qa': 'فحص الجودة',

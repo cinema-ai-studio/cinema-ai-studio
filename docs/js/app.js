@@ -1,22 +1,23 @@
-import { api, ApiError } from './api.js?v=my52cvi5';
-import { setLocale, t, getLocale } from './i18n.js?v=my52cvi5';
-import { icons, esc, initials, toast } from './ui.js?v=my52cvi5';
-import { renderAuth } from './views/auth.js?v=my52cvi5';
-import { renderDashboard } from './views/dashboard.js?v=my52cvi5';
-import { renderStudio } from './views/studio.js?v=my52cvi5';
-import { renderTemplates } from './views/templates.js?v=my52cvi5';
-import { renderSettings } from './views/settings.js?v=my52cvi5';
-import { renderPlans } from './views/plans.js?v=my52cvi5';
-import { renderVfx } from './views/vfx.js?v=my52cvi5';
-import { renderTimeline } from './views/timeline.js?v=my52cvi5';
-import { renderDubbing } from './views/dubbing.js?v=my52cvi5';
-import { renderSound } from './views/sound.js?v=my52cvi5';
-import { renderShorts } from './views/shorts.js?v=my52cvi5';
-import { renderAds } from './views/ads.js?v=my52cvi5';
-import { renderAdBuild } from './views/adbuild.js?v=my52cvi5';
-import { renderAdmin } from './views/admin.js?v=my52cvi5';
-import { renderQa } from './views/qa.js?v=my52cvi5';
-import { renderAnimate } from './views/animate.js?v=my52cvi5';
+import { api, ApiError } from './api.js?v=my52gjy6';
+import { setLocale, t, getLocale } from './i18n.js?v=my52gjy6';
+import { icons, esc, initials, toast } from './ui.js?v=my52gjy6';
+import { renderAuth } from './views/auth.js?v=my52gjy6';
+import { renderDashboard } from './views/dashboard.js?v=my52gjy6';
+import { renderStudio } from './views/studio.js?v=my52gjy6';
+import { renderTemplates } from './views/templates.js?v=my52gjy6';
+import { renderSettings } from './views/settings.js?v=my52gjy6';
+import { renderPlans } from './views/plans.js?v=my52gjy6';
+import { renderVfx } from './views/vfx.js?v=my52gjy6';
+import { renderTimeline } from './views/timeline.js?v=my52gjy6';
+import { renderDubbing } from './views/dubbing.js?v=my52gjy6';
+import { renderSound } from './views/sound.js?v=my52gjy6';
+import { renderShorts } from './views/shorts.js?v=my52gjy6';
+import { renderAds } from './views/ads.js?v=my52gjy6';
+import { renderAdBuild } from './views/adbuild.js?v=my52gjy6';
+import { renderAdmin } from './views/admin.js?v=my52gjy6';
+import { renderQa } from './views/qa.js?v=my52gjy6';
+import { renderAnimate } from './views/animate.js?v=my52gjy6';
+import { renderLipsync } from './views/lipsync.js?v=my52gjy6';
 
 export const state = {
   me: null,
@@ -77,6 +78,7 @@ const NAV = [
   { id: 'shorts', icon: icons.templates, path: '/shorts' },
   { id: 'ads', icon: icons.studio || icons.templates, path: '/ads' },
   { id: 'animate', icon: icons.film || icons.studio || icons.templates, path: '/animate' },
+  { id: 'lipsync', icon: icons.studio || icons.templates, path: '/lipsync' },
   { id: 'settings', icon: icons.settings, path: '/settings' },
   { id: 'plans', icon: icons.plans, path: '/plans' },
   { id: 'admin', icon: icons.settings, path: '/admin' },
@@ -241,6 +243,7 @@ async function render() {
     else if (route.name === 'admin') await renderAdmin(ctx);
     else if (route.name === 'qa') await renderQa(ctx);
     else if (route.name === 'animate') await renderAnimate(ctx);
+    else if (route.name === 'lipsync') await renderLipsync(ctx);
     else if (route.name === 'studio') await renderStudio(ctx);
     else navigate('/dashboard');
   } catch (err) {

@@ -490,6 +490,10 @@ async function agnesPoll(config, job) {
   return { status: 'running', progress: job.progress || 2, note: 'queued' };
 }
 
+// To add a provider: write test/submit/poll (submit returns {providerJobId, meta}; poll returns
+// {status:'running'|'succeeded'|'failed', progress, videoUrl}), append one catalog entry with its
+// fields and adapter, and for the animation engine add one line to ANIMATION_PROVIDERS in worker/app.js
+// naming its server secret. Nothing else changes: the queue, the scene status and the UI read both lists.
 export const PROVIDER_CATALOG = [
   {
     id: 'huggingface_space',

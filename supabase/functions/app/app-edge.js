@@ -1240,6 +1240,23 @@ async function providerReady(env, user, def) {
   return Boolean(row);
 }
 
+// Lip sync is a separate engine with its own providers and its own keys: no free provider does Arabic
+// lip sync, so this section is built and locked rather than absent, and it never borrows Agnes's key.
+const LIPSYNC_PROVIDERS = [
+  { id: 'sync_so', name: { ar: 'sync.so', en: 'sync.so' }, secret: 'SYNC_SO_API_KEY', perSecond: 0.05, planMonthly: 5, source: 'https://sync.so/pricing' },
+];
+
+app.get('/api/lipsync/providers', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
+  const rows = [];
+  for (const def of LIPSYNC_PROVIDERS) {
+    const saved = await get(c.env, 'SELECT id FROM provider_configs WHERE user_id = ? AND provider = ?', [user.id, def.id]).catch(() => null);
+    rows.push({ id: def.id, name: def.name, secret: def.secret, perSecond: def.perSecond, planMonthly: def.planMonthly, source: def.source, ready: Boolean(c.env[def.secret] || saved) });
+  }
+  return json(c, { providers: rows, ready: rows.some((r) => r.ready) });
+});
+
 app.get('/api/animate/providers', async (c) => {
   const user = await requireUser(c);
   if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
