@@ -285,6 +285,13 @@ export async function renderAnimate(ctx) {
     location.hash = `#/animate/${projectId}`;
   });
   view.querySelector('#an-refresh').onclick = () => load();
+  // A character sheet or a scene still can hand its image straight to this card.
+  const prefill = new URLSearchParams((location.hash.split('?')[1] || '')).get('image');
+  if (prefill) {
+    const urlInput = view.querySelector('#an-url');
+    if (urlInput) urlInput.value = prefill;
+    view.querySelector('#an-single-msg').textContent = L('الصورة جاهزة فوق — اكتبي الحركة واضغطي «حرّك الصورة دي».', 'The image is loaded above — write the motion and press "Animate this image".');
+  }
   view.querySelector('#an-queue-all').onclick = async (e) => {
     const btn = e.currentTarget;
     const missing = (project?.scenes || []).filter((s) => !s.videoUrl);

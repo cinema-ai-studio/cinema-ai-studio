@@ -5,9 +5,9 @@
 // background, and camera movement. Hair and clothes move as part of the motion but are not controlled
 // on their own, and lip sync needs a paid provider, so that row is labelled and locked instead of faked.
 
-import { api } from '../api.js?v=my52lhzs';
-import { esc } from '../ui.js?v=my52lhzs';
-import { getLocale } from '../i18n.js?v=my52lhzs';
+import { api } from '../api.js?v=my52nv7l';
+import { esc } from '../ui.js?v=my52nv7l';
+import { getLocale } from '../i18n.js?v=my52nv7l';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
@@ -285,6 +285,13 @@ export async function renderAnimate(ctx) {
     location.hash = `#/animate/${projectId}`;
   });
   view.querySelector('#an-refresh').onclick = () => load();
+  // A character sheet or a scene still can hand its image straight to this card.
+  const prefill = new URLSearchParams((location.hash.split('?')[1] || '')).get('image');
+  if (prefill) {
+    const urlInput = view.querySelector('#an-url');
+    if (urlInput) urlInput.value = prefill;
+    view.querySelector('#an-single-msg').textContent = L('الصورة جاهزة فوق — اكتبي الحركة واضغطي «حرّك الصورة دي».', 'The image is loaded above — write the motion and press "Animate this image".');
+  }
   view.querySelector('#an-queue-all').onclick = async (e) => {
     const btn = e.currentTarget;
     const missing = (project?.scenes || []).filter((s) => !s.videoUrl);

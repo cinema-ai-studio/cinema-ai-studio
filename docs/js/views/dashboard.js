@@ -1,7 +1,7 @@
-import { api } from '../api.js?v=my52lhzs';
-import { t, localized } from '../i18n.js?v=my52lhzs';
-import { esc, icons, fmtDate, toast, modal } from '../ui.js?v=my52lhzs';
-import { createProjectDialog, state, navigate } from '../app.js?v=my52lhzs';
+import { api } from '../api.js?v=my52nv7l';
+import { t, localized } from '../i18n.js?v=my52nv7l';
+import { esc, icons, fmtDate, toast, modal } from '../ui.js?v=my52nv7l';
+import { createProjectDialog, state, navigate } from '../app.js?v=my52nv7l';
 
 export async function renderDashboard(ctx) {
   const { view } = ctx;
@@ -425,6 +425,7 @@ async function charactersDialog() {
             <b>${esc(c.name)}</b>
             <div class="card-sub" style="margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.block)}</div>
           </div>
+          ${c.refUrl ? `<a class="btn sm" href="#/animate?image=${encodeURIComponent(c.refUrl)}">${esc(localized({ ar: 'حرّك الصورة دي', en: 'Animate this still' }))}</a>` : ''}
           <button class="btn sm ghost" data-del="${esc(c.id)}">${esc(t('common.delete'))}</button>
         </div>`).join('') : `<div class="hint">${esc(localized({ ar: 'مفيش شخصيات محفوظة بعد.', en: 'No saved characters yet.' }))}</div>`}
     </div>
