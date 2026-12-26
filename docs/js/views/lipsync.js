@@ -4,9 +4,9 @@
 // section exists, its provider and price are named, and it turns on the day a key exists. Nothing here
 // pretends to work without a provider.
 
-import { api } from '../api.js?v=my52tr9f';
-import { esc } from '../ui.js?v=my52tr9f';
-import { getLocale } from '../i18n.js?v=my52tr9f';
+import { api } from '../api.js?v=my52uezp';
+import { esc } from '../ui.js?v=my52uezp';
+import { getLocale } from '../i18n.js?v=my52uezp';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
@@ -65,11 +65,20 @@ export async function renderLipsync(ctx) {
         'Credits are never charged when the provider fails or refuses; they are charged only when a real video comes back.'))}</p>
     </div>
 
+    <div class="card" style="margin-bottom:14px">
+      <h3 style="margin:0 0 6px">${esc(L('ليه مقفول نهائيًا على المجاني', 'Why it stays locked on the free path'))}</h3>
+      <div class="muted" style="font-size:13px;line-height:1.9">
+        <div><b>Wav2Lip</b> — ${esc(L('مجاني ومفتوح، بس رخصته بتمنع الاستخدام التجاري، والفيلم هينشر على النت. فمش مناسب.', 'free and open, but its licence forbids commercial use, and the film is going online. So it does not fit.'))}</div>
+        <div><b>LatentSync</b> — ${esc(L('رخصته تجاري (Apache) بس محتاج كرت شاشة ٨ جيجا، ومفيش جهاز بالكرت ده.', 'its licence is commercial-friendly (Apache) but it needs an 8 GB GPU, and there is no such machine here.'))}</div>
+        <div>${esc(L('يعني مفيش طريق مجاني لمزامنة الشفايف العربية دلوقتي. الشفايف مش هتطابق في الفيلم المجاني، والصوت والترجمة بيتحطوا في المونتاج — وده الطريق المعتمد.', 'So there is no free path for Arabic lip sync right now. Mouths will not match in the free film; the voice and subtitles go in at the edit, which is the agreed route.'))}</div>
+      </div>
+    </div>
+
     <div class="card">
-      <h3 style="margin:0 0 6px">${esc(L('ليه مقفول دلوقتي', 'Why it is locked now'))}</h3>
+      <h3 style="margin:0 0 6px">${esc(L('حالة المحرك', 'Engine state'))}</h3>
       <p class="muted" style="font-size:13px;margin:0">
-        ${esc(L('مفيش مزوّد مجاني لمزامنة الشفايف بالعربي. عشان كده المحرك ظاهر ومبني، ومقفول بسبب المفتاح مش بسبب إنه مش موجود: أول ما تحطي مفتاح المزوّد، نفس الصفحة تبقى شغالة.',
-          'No free provider does Arabic lip sync. That is why the engine is visible and built, and locked for a missing key rather than missing: the moment a provider key exists, this same page runs.'))}
+        ${esc(L('المحرك مبني وظاهر، ومقفول بسبب المفتاح مش بسبب إنه مش موجود: لو حبت تفتحيه، سعر sync.so مكتوب فوق، ونفس الصفحة تبقى شغالة أول ما المفتاح يتسجل.',
+          'The engine is built and visible, locked for a missing key rather than missing: if you decide to open it, the sync.so price is above and this same page runs the moment a key exists.'))}
       </p>
       <a class="btn" style="margin-top:10px" href="#/settings">${esc(L('إعدادات المزوّدين', 'Provider settings'))}</a>
       <a class="btn" style="margin-top:10px;margin-inline-start:8px" href="#/animate">${esc(L('محرك التحريك', 'Animation engine'))}</a>
