@@ -674,8 +674,30 @@ export function catalogEntry(id) {
   return PROVIDER_CATALOG.find((p) => p.id === id) || null;
 }
 
+// What each provider actually costs and allows, in one line, so nobody has to open a pricing page to
+// find out. Only what was checked is claimed; anything unverified says so instead of guessing.
+const PROVIDER_TERMS = {
+  huggingface_space: {
+    ar: 'مجاني بحصة GPU يومية، بدون كارت، ومفيش علامة مائية من المساحة. الحصة بتخلص ومعاها التوليد بيرجع فاضي. الاستخدام التجاري حسب رخصة الموديل.',
+    en: 'Free with a daily GPU quota, no card, no watermark from the Space. The quota runs out and generation then returns empty. Commercial use follows the model licence.',
+    url: 'https://huggingface.co/terms-of-service',
+  },
+  agnes_video: {
+    ar: 'مجاني في فترة العرض ($0/ثانية على Flash)، بدون كارت، والكليب اللي اتولّد مافيهوش علامة مائية. الطابور مشترك، وكليب واحد في المرة للمستخدم المجاني. الشروط التجارية على صفحة المزوّد.',
+    en: 'Free during the promotion ($0/second on Flash), no card, and the clip we generated carried no watermark. Shared queue, one clip at a time for a free user. Commercial terms are on the provider page.',
+    url: 'https://www.agnes-ai.com/en/docs/agnes-video-25-flash',
+  },
+  replicate: { ar: 'مدفوع: رصيد تجريبي بسيط بعدين دفع لكل ثانية، ومحتاج كارت.', en: 'Paid: a small trial credit, then per-second billing; needs a card.', url: 'https://replicate.com/pricing' },
+  fal: { ar: 'مدفوع: رصيد عند التسجيل بعدين دفع لكل ثانية، ومحتاج كارت.', en: 'Paid: signup credit, then per-second billing; needs a card.', url: 'https://fal.ai/pricing' },
+  veo: { ar: 'مدفوع: دفع لكل ثانية مع تفعيل الفواتير على حساب Google.', en: 'Paid: per-second billing with billing enabled on the Google account.', url: 'https://ai.google.dev/gemini-api/docs/pricing' },
+  runway: { ar: 'مدفوع: كريدت شهري، حوالي ١٢ كريدت لكل ثانية فيديو.', en: 'Paid: monthly credits, about 12 credits per second of video.', url: 'https://runwayml.com/pricing' },
+  luma: { ar: 'مدفوع: كريدت لكل ثانية، والسعر بيتغيّر حسب الموديل.', en: 'Paid: credits per second, price varies by model.', url: 'https://lumalabs.ai/api/pricing' },
+  kling: { ar: 'مدفوع: باقات ورصيد، والسعر لكل ثانية حسب الموديل.', en: 'Paid: plans and credits, per-second price depends on the model.', url: 'https://klingai.com/dev' },
+  custom: { ar: 'حسب المزوّد اللي بتوصله: السعر والشروط بتاعته هو.', en: 'Whatever provider you point it at: its own price and terms.', url: null },
+};
+
 export function publicCatalog() {
-  return PROVIDER_CATALOG.map(({ adapter, ...rest }) => rest);
+  return PROVIDER_CATALOG.map(({ adapter, ...rest }) => ({ ...rest, terms: PROVIDER_TERMS[rest.id] || null }));
 }
 
 async function gradioTest(config) {

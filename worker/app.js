@@ -2049,6 +2049,8 @@ async function tick(env) {
         if (env[def.secret]) config = { apiKey: env[def.secret] };
         else if (saved) config = (await decryptJson(saved.config_enc, secret(env))) || {};
         if (!config || !(config.apiKey || config.token)) {
+          // A job that never ran is never charged, whatever its provider costs.
+          await refund(env, job, 'refund: no provider key');
           await markSceneFailed(env, job);
           await finish(env, job, { status: 'failed', error_code: 'NO_KEY', error: `${def.en} has no key on this server yet (${def.secret}).` });
           continue;

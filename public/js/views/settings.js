@@ -36,6 +36,7 @@ export async function renderSettings(ctx) {
                   ${provider.needsCard ? `<span class="tag amber">${esc(t('settings.needsCard'))}</span>` : ''}
                 </div>
                 <p class="card-sub">${esc(localized(provider.summary))}</p>
+                ${provider.terms ? `<p class="hint" style="font-size:11.5px;margin:4px 0 0">${esc(localized(provider.terms))}${provider.terms.url ? ` · <a href="${esc(provider.terms.url)}" target="_blank" rel="noreferrer">${esc(t('settings.docs'))}</a>` : ''}</p>` : ''}
               </div>
               <div class="spacer"></div>
               ${provider.docs ? `<a class="btn sm ghost" href="${esc(provider.docs)}" target="_blank" rel="noreferrer">${esc(t('settings.docs'))}</a>` : ''}
@@ -58,6 +59,7 @@ export async function renderSettings(ctx) {
                   ${provider.needsCard ? `<span class="tag amber">${esc(t('settings.needsCard'))}</span>` : `<span class="tag green">${esc(t('settings.free'))}</span>`}
                 </div>
                 <p class="card-sub">${esc(localized(provider.summary))}</p>
+                ${provider.terms ? `<p class="hint" style="font-size:11.5px;margin:4px 0 0">${esc(localized(provider.terms))}${provider.terms.url ? ` · <a href="${esc(provider.terms.url)}" target="_blank" rel="noreferrer">${esc(t('settings.docs'))}</a>` : ''}</p>` : ''}
               </div>
               <div class="spacer"></div>
               ${provider.docs ? `<a class="btn sm ghost" href="${esc(provider.docs)}" target="_blank" rel="noreferrer">${esc(t('settings.docs'))}</a>` : ''}
