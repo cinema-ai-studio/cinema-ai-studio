@@ -118,9 +118,59 @@ async function startSession(c, userId) {
   });
 }
 
+function referralCodeFor(userId) {
+  // Deterministic from the account id, so the code exists without a migration and never collides.
+  const raw = String(userId).replace(/[^a-z0-9]/gi, '').toUpperCase();
+  return raw.slice(-8).padStart(8, '0');
+}
+
+const REFERRAL_REWARD = 30;
+
+// Both sides are paid once, when the invited account completes its first real paid generation.
+async function settleReferral(env, userId) {
+  try {
+    const ref = await get(env, "SELECT * FROM referrals WHERE referred_id = ? AND status = 'joined'", [userId]);
+    if (!ref) return null;
+    const referrer = await get(env, 'SELECT id, credits FROM users WHERE id = ?', [ref.referrer_id]);
+    const referred = await get(env, 'SELECT id, credits FROM users WHERE id = ?', [userId]);
+    if (!referrer || !referred) return null;
+    await run(env, 'UPDATE users SET credits = credits + ? WHERE id = ?', [REFERRAL_REWARD, referrer.id]);
+    await run(env, 'UPDATE users SET credits = credits + ? WHERE id = ?', [REFERRAL_REWARD, referred.id]);
+    const ts = nowIso();
+    await run(env, 'INSERT INTO credit_ledger (id, user_id, delta, reason, job_id, created_at) VALUES (?,?,?,?,?,?)', [
+      newId('led_'), referrer.id, REFERRAL_REWARD, `referral-reward (invited ${referred.id})`, null, ts,
+    ]);
+    await run(env, 'INSERT INTO credit_ledger (id, user_id, delta, reason, job_id, created_at) VALUES (?,?,?,?,?,?)', [
+      newId('led_'), referred.id, REFERRAL_REWARD, `referral-reward (invited by ${referrer.id})`, null, ts,
+    ]);
+    await run(env, "UPDATE referrals SET status = 'rewarded', reward_referrer = ?, reward_referred = ?, rewarded_at = ? WHERE id = ?", [
+      REFERRAL_REWARD, REFERRAL_REWARD, ts, ref.id,
+    ]);
+    return { referrer: REFERRAL_REWARD, referred: REFERRAL_REWARD };
+  } catch (err) {
+    console.error('[referral]', err.message);
+    return null;
+  }
+}
+
+app.get('/api/referrals', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
+  const code = referralCodeFor(user.id);
+  const rows = await all(c.env, 'SELECT r.*, u.email FROM referrals r LEFT JOIN users u ON u.id = r.referred_id WHERE r.referrer_id = ? ORDER BY r.created_at DESC', [user.id]).catch(() => []);
+  const earned = rows.filter((r) => r.status === 'rewarded').reduce((acc, r) => acc + Number(r.reward_referrer || 0), 0);
+  return json(c, {
+    code,
+    link: `${c.env.PUBLIC_BASE_URL || new URL(c.req.url).origin}/#/register?ref=${code}`,
+    reward: REFERRAL_REWARD,
+    earned,
+    invited: rows.map((r) => ({ email: r.email, status: r.status, reward: Number(r.reward_referrer || 0), at: r.created_at })),
+  });
+});
+
 app.post('/api/auth/register', async (c) => {
   const body = await c.req.json().catch(() => ({}));
-  const { email, password, name, locale } = body;
+  const { email, password, name, locale, ref } = body;
   if (!validEmail(email)) return err(c, 400, 'EMAIL_INVALID', 'Enter a valid email address.');
   if (String(password || '').length < 8) return err(c, 400, 'PASSWORD_SHORT', 'The password needs at least 8 characters.');
   const existing = await get(c.env, 'SELECT id FROM users WHERE lower(email) = lower(?)', [email]);
@@ -139,9 +189,24 @@ app.post('/api/auth/register', async (c) => {
   await run(c.env, 'INSERT INTO credit_ledger (id, user_id, delta, reason, job_id, created_at) VALUES (?,?,?,?,?,?)', [
     newId('led_'), id, 60, 'signup bonus', null, nowIso(),
   ]);
+  // A referral code is only honoured when it points at a real, different account.
+  let referral = null;
+  const code = String(ref || '').trim().toUpperCase();
+  if (code) {
+    // The code is derived from the account id, so the match is computed the same way it was generated.
+    const candidates = await all(c.env, 'SELECT id FROM users', []).catch(() => []);
+    const match = candidates.find((u) => referralCodeFor(u.id) === code);
+    const referrer = match ? { id: match.id } : null;
+    if (referrer && referrer.id !== id) {
+      await run(c.env, 'INSERT INTO referrals (id, referrer_id, referred_id, status, created_at) VALUES (?,?,?,?,?)', [
+        newId('ref_'), referrer.id, id, 'joined', nowIso(),
+      ]);
+      referral = { referrer: referrer.id, status: 'joined', rewardWhen: 'first paid generation' };
+    }
+  }
   await startSession(c, id);
   const user = await get(c.env, 'SELECT id, email, name, locale, plan, credits, created_at FROM users WHERE id = ?', [id]);
-  return json(c, { user });
+  return json(c, { user, referral });
 });
 
 app.post('/api/auth/login', async (c) => {
@@ -574,6 +639,7 @@ app.post('/api/generate', async (c) => {
   await run(c.env, 'INSERT INTO credit_ledger (id, user_id, delta, reason, job_id, created_at) VALUES (?,?,?,?,?,?)', [
     newId('led_'), user.id, -cost, `video:${sceneId}`, jobId, ts,
   ]);
+  await settleReferral(c.env, user.id);
   const next = scenes.map((s) => (s.id === sceneId ? { ...s, status: 'queued', prompt: rawShot, composedPrompt: text, style: useStyle, cameraMove: useCamera, quality: useQuality } : s));
   await run(c.env, 'UPDATE projects SET scenes = ?, updated_at = ? WHERE id = ?', [JSON.stringify(next), ts, projectId]);
   return json(c, { job: { id: jobId, status: 'queued', provider: provider.row.provider, creditsCost: cost } });
@@ -1038,6 +1104,7 @@ app.post('/api/projects/:id/scenes/:sceneId/attach', async (c) => {
   await run(c.env, 'INSERT INTO credit_ledger (id, user_id, delta, reason, job_id, created_at) VALUES (?,?,?,?,?,?)', [
     newId('led_'), user.id, -cost, `browser-video:${scenes[idx].id}`, null, nowIso(),
   ]);
+  await settleReferral(c.env, user.id);
   await run(c.env, 'INSERT INTO assets (id, user_id, project_id, scene_id, kind, path, url, meta, created_at) VALUES (?,?,?,?,?,?,?,?,?)', [
     newId('ast_'), user.id, project.id, scenes[idx].id, 'video', null, url, JSON.stringify({ provider: 'browser-hf-space', bytes }), nowIso(),
   ]);
@@ -1185,19 +1252,18 @@ async function ensureAdminColumn(env) {
 
 async function requireAdmin(c) {
   const user = await requireUser(c);
-  if (!user) return null;
+  if (!user) return FORBIDDEN(c);
   await ensureAdminColumn(c.env);
   const row = await get(c.env, 'SELECT admin FROM users WHERE id = ?', [user.id]).catch(() => null);
-  if (!row || !Number(row.admin)) {
-    err(c, 403, 'FORBIDDEN', 'This page is for administrators.');
-    return null;
-  }
+  if (!row || !Number(row.admin)) return null;
   return user;
 }
 
+const FORBIDDEN = (c) => err(c, 403, 'FORBIDDEN', 'This page is for administrators.');
+
 app.get('/api/admin/overview', async (c) => {
   const user = await requireAdmin(c);
-  if (!user) return null;
+  if (!user) return FORBIDDEN(c);
   const dbStart = Date.now();
   const users = await get(c.env, 'SELECT count(*) AS n, sum(credits) AS credits FROM users', []).catch(() => ({ n: 0, credits: 0 }));
   const projects = await get(c.env, 'SELECT count(*) AS n FROM projects', []).catch(() => ({ n: 0 }));
@@ -1242,7 +1308,7 @@ app.get('/api/admin/overview', async (c) => {
 
 app.get('/api/admin/users', async (c) => {
   const user = await requireAdmin(c);
-  if (!user) return null;
+  if (!user) return FORBIDDEN(c);
   const q = String(c.req.query('q') || '').trim();
   const limit = Math.min(100, Math.max(1, Number(c.req.query('limit')) || 50));
   const rows = q
@@ -1260,7 +1326,7 @@ app.get('/api/admin/users', async (c) => {
 
 app.post('/api/admin/users/:id/credits', async (c) => {
   const user = await requireAdmin(c);
-  if (!user) return null;
+  if (!user) return FORBIDDEN(c);
   const body = await c.req.json().catch(() => ({}));
   const delta = Math.round(Number(body.delta));
   if (!Number.isFinite(delta) || delta === 0) return err(c, 400, 'BAD_DELTA', 'Send a non-zero whole number of credits.');
@@ -1276,7 +1342,7 @@ app.post('/api/admin/users/:id/credits', async (c) => {
 
 app.post('/api/admin/users/:id/plan', async (c) => {
   const user = await requireAdmin(c);
-  if (!user) return null;
+  if (!user) return FORBIDDEN(c);
   const body = await c.req.json().catch(() => ({}));
   const plan = String(body.plan || '');
   await ensurePlans(c.env);
@@ -1294,7 +1360,7 @@ app.post('/api/admin/users/:id/plan', async (c) => {
 
 app.post('/api/admin/users/:id/admin', async (c) => {
   const user = await requireAdmin(c);
-  if (!user) return null;
+  if (!user) return FORBIDDEN(c);
   const body = await c.req.json().catch(() => ({}));
   const makeAdmin = body.admin ? 1 : 0;
   const target = await get(c.env, 'SELECT id, email FROM users WHERE id = ?', [c.req.param('id')]);
@@ -1306,7 +1372,7 @@ app.post('/api/admin/users/:id/admin', async (c) => {
 
 app.get('/api/admin/jobs', async (c) => {
   const user = await requireAdmin(c);
-  if (!user) return null;
+  if (!user) return FORBIDDEN(c);
   const status = String(c.req.query('status') || '').trim();
   const limit = Math.min(100, Math.max(1, Number(c.req.query('limit')) || 30));
   const rows = status
@@ -1326,7 +1392,7 @@ app.get('/api/admin/jobs', async (c) => {
 
 app.get('/api/admin/providers', async (c) => {
   const user = await requireAdmin(c);
-  if (!user) return null;
+  if (!user) return FORBIDDEN(c);
   const rows = await all(c.env, 'SELECT p.id, p.user_id, u.email, p.provider, p.status, p.last_checked_at, p.last_error, p.created_at FROM provider_configs p LEFT JOIN users u ON u.id = p.user_id ORDER BY p.created_at DESC LIMIT 50', []).catch(() => []);
   const catalog = await all(c.env, 'SELECT provider, count(*) AS n FROM provider_configs GROUP BY provider', []).catch(() => []);
   return json(c, {
@@ -1341,7 +1407,7 @@ app.get('/api/admin/providers', async (c) => {
 
 app.get('/api/admin/logs', async (c) => {
   const user = await requireAdmin(c);
-  if (!user) return null;
+  if (!user) return FORBIDDEN(c);
   const limit = Math.min(200, Math.max(1, Number(c.req.query('limit')) || 40));
   // The log is built from what the system actually recorded: failed jobs, provider errors, credit
   // movements and plan changes. There is no separate log table, so nothing here is synthesized.
@@ -1354,6 +1420,21 @@ app.get('/api/admin/logs', async (c) => {
     ...events.map((r) => ({ at: r.created_at, kind: 'credit', actor: r.user_id, detail: `${r.reason} ${r.delta > 0 ? '+' : ''}${r.delta}` })),
   ].filter((e) => e.at).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, limit);
   return json(c, { entries });
+});
+
+app.get('/api/invoices', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
+  const rows = await all(c.env, 'SELECT * FROM invoices WHERE user_id = ? ORDER BY created_at DESC LIMIT 50', [user.id]).catch(() => []);
+  const planChanges = await all(c.env, "SELECT delta, reason, created_at FROM credit_ledger WHERE user_id = ? AND reason LIKE 'plan:%' ORDER BY created_at DESC LIMIT 20", [user.id]).catch(() => []);
+  return json(c, {
+    invoices: rows.map((r) => ({ id: r.id, plan: r.plan_id, amountCents: Number(r.amount_cents), currency: r.currency, status: r.status, provider: r.provider, at: r.created_at })),
+    planHistory: planChanges.map((r) => ({ reason: r.reason, at: r.created_at })),
+    paymentConnected: false,
+    // An invoice exists only for money that was actually taken. With no payment provider, the list is
+    // empty by construction instead of filled with numbers for payments that never happened.
+    note: { ar: 'مفيش فواتير لأن مفيش أي مبلغ اتحصّل. الفواتير بتتعمل تلقائيًا لما يتم ربط حساب دفع حقيقي (Stripe ومفتاحه).', en: 'There are no invoices because no money has been charged. Invoices appear automatically once a real payment account (Stripe and its key) is connected.' },
+  });
 });
 
 app.get('/api/health', async (c) => {

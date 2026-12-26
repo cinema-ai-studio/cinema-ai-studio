@@ -1,20 +1,20 @@
-import { api, ApiError } from './api.js?v=my4wj21z';
-import { setLocale, t, getLocale } from './i18n.js?v=my4wj21z';
-import { icons, esc, initials, toast } from './ui.js?v=my4wj21z';
-import { renderAuth } from './views/auth.js?v=my4wj21z';
-import { renderDashboard } from './views/dashboard.js?v=my4wj21z';
-import { renderStudio } from './views/studio.js?v=my4wj21z';
-import { renderTemplates } from './views/templates.js?v=my4wj21z';
-import { renderSettings } from './views/settings.js?v=my4wj21z';
-import { renderPlans } from './views/plans.js?v=my4wj21z';
-import { renderVfx } from './views/vfx.js?v=my4wj21z';
-import { renderTimeline } from './views/timeline.js?v=my4wj21z';
-import { renderDubbing } from './views/dubbing.js?v=my4wj21z';
-import { renderSound } from './views/sound.js?v=my4wj21z';
-import { renderShorts } from './views/shorts.js?v=my4wj21z';
-import { renderAds } from './views/ads.js?v=my4wj21z';
-import { renderAdBuild } from './views/adbuild.js?v=my4wj21z';
-import { renderAdmin } from './views/admin.js?v=my4wj21z';
+import { api, ApiError } from './api.js?v=my4wn7ni';
+import { setLocale, t, getLocale } from './i18n.js?v=my4wn7ni';
+import { icons, esc, initials, toast } from './ui.js?v=my4wn7ni';
+import { renderAuth } from './views/auth.js?v=my4wn7ni';
+import { renderDashboard } from './views/dashboard.js?v=my4wn7ni';
+import { renderStudio } from './views/studio.js?v=my4wn7ni';
+import { renderTemplates } from './views/templates.js?v=my4wn7ni';
+import { renderSettings } from './views/settings.js?v=my4wn7ni';
+import { renderPlans } from './views/plans.js?v=my4wn7ni';
+import { renderVfx } from './views/vfx.js?v=my4wn7ni';
+import { renderTimeline } from './views/timeline.js?v=my4wn7ni';
+import { renderDubbing } from './views/dubbing.js?v=my4wn7ni';
+import { renderSound } from './views/sound.js?v=my4wn7ni';
+import { renderShorts } from './views/shorts.js?v=my4wn7ni';
+import { renderAds } from './views/ads.js?v=my4wn7ni';
+import { renderAdBuild } from './views/adbuild.js?v=my4wn7ni';
+import { renderAdmin } from './views/admin.js?v=my4wn7ni';
 
 export const state = {
   me: null,

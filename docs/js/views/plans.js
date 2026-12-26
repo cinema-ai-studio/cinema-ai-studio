@@ -1,12 +1,14 @@
-import { api } from '../api.js?v=my4wj21z';
-import { t, localized } from '../i18n.js?v=my4wj21z';
-import { esc, toast } from '../ui.js?v=my4wj21z';
-import { state, refreshMe } from '../app.js?v=my4wj21z';
+import { api } from '../api.js?v=my4wn7ni';
+import { t, localized } from '../i18n.js?v=my4wn7ni';
+import { esc, toast } from '../ui.js?v=my4wn7ni';
+import { state, refreshMe } from '../app.js?v=my4wn7ni';
 
 export async function renderPlans(ctx) {
   const { view } = ctx;
   const data = await api.get('/api/plans');
   const usage = await api.get('/api/usage?limit=25').catch(() => null);
+  const refs = await api.get('/api/referrals').catch(() => null);
+  const inv = await api.get('/api/invoices').catch(() => null);
   view.innerHTML = `
     <section>
       <h2 style="margin:0 0 6px;font-size:22px">${esc(t('plans.title'))}</h2>
@@ -33,6 +35,31 @@ export async function renderPlans(ctx) {
             <button class="btn ${plan.id === data.current ? 'ghost' : 'primary'}" data-plan="${esc(plan.id)}" ${plan.id === data.current ? 'disabled' : ''}>${esc(t('plans.upgrade'))}</button>
           </article>`).join('')}
       </div>
+      ${refs ? `
+      <section class="card" style="margin-top:18px">
+        <div class="card-head"><h3>${esc(localized({ ar: 'الإحالات', en: 'Referrals' }))}</h3>
+          <span class="pill">${esc(localized({ ar: `مكافأة ${refs.reward} كريدت لكل طرف`, en: `${refs.reward} credits for each side` }))}</span></div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12.5px">
+          <span class="label" style="margin:0">${esc(localized({ ar: 'كودك', en: 'Your code' }))}</span>
+          <code id="ref-code" style="background:rgba(255,255,255,.06);padding:4px 8px;border-radius:8px">${esc(refs.code)}</code>
+          <button class="btn" id="ref-copy" style="padding:4px 10px;font-size:11.5px">${esc(localized({ ar: 'انسخي اللينك', en: 'Copy the link' }))}</button>
+          <span class="muted">${esc(localized({ ar: 'اتكسب', en: 'Earned' }))}: <b>${refs.earned}</b></span>
+        </div>
+        <div style="margin-top:10px;font-size:12px">
+          ${refs.invited.length ? refs.invited.map((i) => `<div style="padding:5px 0;border-top:1px solid rgba(255,255,255,.06)">
+            ${esc(i.email || '—')} · <span class="pill">${esc(i.status === 'rewarded' ? localized({ ar: 'اتكافأت', en: 'rewarded' }) : localized({ ar: 'مستنية أول توليد', en: 'waiting for first generation' }))}</span>
+            ${i.reward ? ` · +${i.reward}` : ''}</div>`).join('')
+          : `<p class="muted">${esc(localized({ ar: 'مفيش إحالات لحد الآن.', en: 'No referrals yet.' }))}</p>`}
+        </div>
+      </section>` : ''}
+      ${inv ? `
+      <section class="card" style="margin-top:18px">
+        <div class="card-head"><h3>${esc(localized({ ar: 'الفواتير', en: 'Invoices' }))}</h3></div>
+        ${inv.invoices.length ? `<table style="width:100%;font-size:12px"><tbody>
+          ${inv.invoices.map((i) => `<tr style="border-top:1px solid rgba(255,255,255,.06)"><td style="padding:6px 4px">${esc(i.id)}</td><td>${esc(i.plan)}</td><td>${(i.amountCents / 100).toFixed(2)} ${esc(i.currency.toUpperCase())}</td><td>${esc(i.status)}</td></tr>`).join('')}
+        </tbody></table>` : `<p class="muted" style="font-size:12.5px;line-height:1.8">${esc(localized(inv.note))}</p>`}
+        ${inv.planHistory.length ? `<div class="muted" style="font-size:11.5px;margin-top:8px">${esc(localized({ ar: 'تغييرات الخطة', en: 'Plan changes' }))}: ${inv.planHistory.map((h) => esc(h.reason)).join(' · ')}</div>` : ''}
+      </section>` : ''}
       ${usage ? `
       <section class="card" style="margin-top:18px">
         <div class="card-head"><h3>${esc(localized({ ar: 'سجل الاستخدام', en: 'Usage log' }))}</h3>
