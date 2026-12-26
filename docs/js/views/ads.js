@@ -3,9 +3,9 @@
 // themselves need a video provider (image-to-video); when none is connected the page says so and the
 // scenes stay as written plans with their stills, never as a pretend finished film.
 
-import { api } from '../api.js?v=my4vaxd6';
-import { esc } from '../ui.js?v=my4vaxd6';
-import { getLocale } from '../i18n.js?v=my4vaxd6';
+import { api } from '../api.js?v=my4veazg';
+import { esc } from '../ui.js?v=my4veazg';
+import { getLocale } from '../i18n.js?v=my4veazg';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
@@ -268,7 +268,7 @@ export async function renderAds(ctx) {
         })),
       });
       statusEl.textContent = `${L('اتعمل المشروع', 'Project created')} · ${scenes.length} ${L('لقطة', 'shots')}`;
-      navigate(`/studio/${project.id}`);
+      navigate(`/adbuild/${project.id}`);
     } catch (err) {
       statusEl.textContent = `${L('إنشاء المشروع فشل', 'Creating the project failed')}: ${err.message || err}`;
     }

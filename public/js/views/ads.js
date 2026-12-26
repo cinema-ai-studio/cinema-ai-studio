@@ -268,7 +268,7 @@ export async function renderAds(ctx) {
         })),
       });
       statusEl.textContent = `${L('اتعمل المشروع', 'Project created')} · ${scenes.length} ${L('لقطة', 'shots')}`;
-      navigate(`/studio/${project.id}`);
+      navigate(`/adbuild/${project.id}`);
     } catch (err) {
       statusEl.textContent = `${L('إنشاء المشروع فشل', 'Creating the project failed')}: ${err.message || err}`;
     }

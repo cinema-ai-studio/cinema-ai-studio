@@ -9,7 +9,7 @@
 // A scene without a real video URL is skipped; a track that will not load is reported, never
 // replaced with silence pretending to be it.
 
-import { Muxer, ArrayBufferTarget } from './vendor/mp4-muxer.js?v=my4vaxd6';
+import { Muxer, ArrayBufferTarget } from './vendor/mp4-muxer.js?v=my4veazg';
 
 const VIDEO_CODECS = ['avc1.42E01E', 'avc1.4D401F', 'avc1.640028'];
 const AUDIO_CODECS = ['opus'];
@@ -20,6 +20,18 @@ export function webcodecsSupported() {
     && typeof VideoFrame !== 'undefined'
     && typeof AudioData !== 'undefined'
     && typeof OfflineAudioContext !== 'undefined';
+}
+
+async function loadStill(url) {
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.decoding = 'async';
+  await new Promise((resolve, reject) => {
+    img.onload = resolve;
+    img.onerror = () => reject(new Error(`still-load-failed:${url}`));
+    img.src = url;
+  });
+  return { still: true, el: img, videoWidth: img.naturalWidth || 1080, videoHeight: img.naturalHeight || 1920 };
 }
 
 function loadVideo(url) {
@@ -137,7 +149,7 @@ export async function exportProjectMp4(scenes, opts = {}) {
   if (!webcodecsSupported()) throw new Error('webcodecs-unsupported');
 
   // A gap is empty time on the timeline: it must stay empty in the file, not be skipped.
-  const usable = (scenes || []).filter((s) => s && (s.videoUrl || s.gap));
+  const usable = (scenes || []).filter((s) => s && (s.videoUrl || s.imageUrl || s.gap));
   if (!usable.length) throw new Error('no-ready-scenes');
 
   const videoConfig = await pickVideoCodec(width, height, fps, Number(opts.bitrate) || 6_000_000);
@@ -173,8 +185,19 @@ export async function exportProjectMp4(scenes, opts = {}) {
   // Every clip is opened once, up front, so a crossfade can show two shots in the same frame.
   const clips = [];
   for (let i = 0; i < usable.length; i += 1) {
-    if (usable[i].gap || !usable[i].videoUrl) {
+    if (usable[i].gap) {
       clips[i] = null;
+      continue;
+    }
+    if (!usable[i].videoUrl && usable[i].imageUrl) {
+      // A still is a real shot: the product photo gets motion in the encoder (see paint), so an ad
+      // built from photos is a moving film, not a slideshow of frozen frames.
+      try {
+        clips[i] = await loadStill(usable[i].imageUrl);
+      } catch {
+        clips[i] = null;
+        onProgress({ phase: 'skipped', index: i, total: usable.length });
+      }
       continue;
     }
     try {
@@ -325,11 +348,12 @@ export async function exportProjectMp4(scenes, opts = {}) {
 
   // Overlay video track (the second video lane in the timeline): drawn over the main picture with
   // its own start time, length and opacity. Loaded once, seeked per frame like the main clips.
-  const overlayCfg = opts.overlay && opts.overlay.url ? opts.overlay : null;
+  const overlayCfg = opts.overlay && (opts.overlay.url || opts.overlay.imageUrl) ? opts.overlay : null;
   let overlayVideo = null;
   if (overlayCfg) {
     try {
-      overlayVideo = await loadVideo(overlayCfg.url);
+      // A logo is a still, a second video lane is a clip: both land on the frame the same way.
+      overlayVideo = overlayCfg.imageUrl ? await loadStill(overlayCfg.imageUrl) : await loadVideo(overlayCfg.url);
     } catch {
       overlayVideo = null;
       onProgress({ phase: 'overlay-failed' });
@@ -395,7 +419,7 @@ export async function exportProjectMp4(scenes, opts = {}) {
     const dur = Math.max(0.2, Number(overlayCfg.duration) || 3);
     if (timeSeconds < start || timeSeconds >= start + dur) return;
     dbg.overlayFrames += 1;
-    await seekTo(overlayVideo, Math.max(0, timeSeconds - start));
+    if (!overlayVideo.still) await seekTo(overlayVideo, Math.max(0, timeSeconds - start));
     const vw = overlayVideo.videoWidth || width;
     const vh = overlayVideo.videoHeight || height;
     const scale = Math.max(0.15, Math.min(1, Number(overlayCfg.scale) || 0.32));
@@ -407,7 +431,7 @@ export async function exportProjectMp4(scenes, opts = {}) {
     const dy = where === 'tl' || where === 'tr' ? margin : where === 'center' ? (height - oh) / 2 : height - oh - margin;
     ctx2d.save();
     ctx2d.globalAlpha = Math.max(0, Math.min(1, Number(overlayCfg.opacity) || 1));
-    ctx2d.drawImage(overlayVideo, dx, dy, ow, oh);
+    ctx2d.drawImage(overlayVideo.still ? overlayVideo.el : overlayVideo, dx, dy, ow, oh);
     ctx2d.restore();
   };
 
@@ -442,7 +466,7 @@ export async function exportProjectMp4(scenes, opts = {}) {
     }
   };
 
-  const paint = (video, scene, alpha = 1, frameNo = 0) => {
+  const paint = (video, scene, alpha = 1, frameNo = 0, progress = 0) => {
     const vw = video.videoWidth || width;
     const vh = video.videoHeight || height;
     const scale = Math.max(width / vw, height / vh);
@@ -469,7 +493,17 @@ export async function exportProjectMp4(scenes, opts = {}) {
     ctx2d.translate(off.x, off.y);
     const filter = scene.gradeFilter && scene.gradeFilter !== 'none' ? scene.gradeFilter : 'none';
     ctx2d.filter = filter; // real pixel work: the grade is baked into every encoded frame
-    ctx2d.drawImage(video, (width - dw) / 2, (height - dh) / 2, dw, dh);
+    if (video.still) {
+      // Ken Burns: a slow push-in with a gentle drift across the photo, computed per frame.
+      const p = Math.max(0, Math.min(1, progress));
+      const zoom = 1.06 + 0.10 * p;
+      const driftX = (p - 0.5) * width * 0.03;
+      const dwz = dw * zoom;
+      const dhz = dh * zoom;
+      ctx2d.drawImage(video.el, (width - dwz) / 2 + driftX, (height - dhz) / 2, dwz, dhz);
+    } else {
+      ctx2d.drawImage(video, (width - dw) / 2, (height - dh) / 2, dw, dh);
+    }
     ctx2d.restore();
   };
 
@@ -486,7 +520,9 @@ export async function exportProjectMp4(scenes, opts = {}) {
     const speed = Math.max(0.25, Math.min(4, Number(scene.speed) || 1));
     const sourceDur = scene.gap
       ? (Number(scene.duration) || 1)
-      : Math.min(Number(scene.duration) || video.duration || 4, video.duration || Number(scene.duration) || 4);
+      : video.still
+        ? (Number(scene.duration) || 4)
+        : Math.min(Number(scene.duration) || video.duration || 4, video.duration || Number(scene.duration) || 4);
     const outFrames = Math.max(1, Math.round((sourceDur / speed) * fps));
     const fadeFrames = scene.transition === 'fade' && i > 0 && clips[i - 1] ? Math.min(12, Math.floor(outFrames / 3)) : 0;
     const prevVideo = fadeFrames ? clips[i - 1] : null;
@@ -495,22 +531,24 @@ export async function exportProjectMp4(scenes, opts = {}) {
       // Speed is a real timeline operation: slow motion samples the source slower than real time,
       // time-lapse skips ahead, and the output length changes with it.
       // sourceStart lets a short be cut from the middle of a long file instead of its beginning.
-      if (!scene.gap) await seekTo(video, (Number(scene.sourceStart) || 0) + (f / fps) * speed);
+      if (!scene.gap && !video.still) await seekTo(video, (Number(scene.sourceStart) || 0) + (f / fps) * speed);
       ctx2d.fillStyle = '#05050a';
       ctx2d.fillRect(0, 0, width, height);
       if (scene.gap) {
         // nothing to paint: the frame stays black, and the effects and text still apply to it
       } else if (prevVideo && f < fadeFrames) {
         const alpha = (f + 1) / (fadeFrames + 1);
-        try {
-          await seekTo(prevVideo, Math.max(0, (prevVideo.duration || 1) - 0.05));
-        } catch {
-          /* the previous shot keeps its last painted frame */
+        if (!prevVideo.still) {
+          try {
+            await seekTo(prevVideo, Math.max(0, (prevVideo.duration || 1) - 0.05));
+          } catch {
+            /* the previous shot keeps its last painted frame */
+          }
         }
-        paint(prevVideo, usable[i - 1], 1, f);
-        paint(video, scene, alpha, f);
+        paint(prevVideo, usable[i - 1], 1, f, 1);
+        paint(video, scene, alpha, f, f / Math.max(1, outFrames - 1));
       } else {
-        paint(video, scene, 1, f);
+        paint(video, scene, 1, f, f / Math.max(1, outFrames - 1));
       }
       const timeSeconds = frameIndex / fps;
       dbg.frames += 1;
@@ -542,7 +580,7 @@ export async function exportProjectMp4(scenes, opts = {}) {
     renderedScenes += 1;
   }
 
-  if (overlayVideo) {
+  if (overlayVideo && !overlayVideo.still) {
     try {
       overlayVideo.removeAttribute('src');
       overlayVideo.load();

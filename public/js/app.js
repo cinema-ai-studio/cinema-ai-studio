@@ -13,6 +13,7 @@ import { renderDubbing } from './views/dubbing.js';
 import { renderSound } from './views/sound.js';
 import { renderShorts } from './views/shorts.js';
 import { renderAds } from './views/ads.js';
+import { renderAdBuild } from './views/adbuild.js';
 
 export const state = {
   me: null,
@@ -230,6 +231,7 @@ async function render() {
     else if (route.name === 'sound') await renderSound(ctx);
     else if (route.name === 'shorts') await renderShorts(ctx);
     else if (route.name === 'ads') await renderAds(ctx);
+    else if (route.name === 'adbuild') await renderAdBuild(ctx);
     else if (route.name === 'studio') await renderStudio(ctx);
     else navigate('/dashboard');
   } catch (err) {
