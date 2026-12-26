@@ -344,3 +344,27 @@ grew a project to 1.66 MB and hung the timeline page); unauthenticated API calls
    speech density - labelled approximate), vertical reframe, animated captions from text we have
    (no free Arabic ASR), titles/descriptions, thumbnails, TikTok/Reels/Shorts exports.
 2. Sound design: the SFX half.
+
+## 26 Dec (later) — shorts, SFX, timeline gaps all closed and measured
+
+Shorts factory (#/shorts): heuristic moment detection (picture change + loudness, labelled as a heuristic;
+scores cluster on uniform content), cut from a 16:9 source verified as a centre crop (output vs centre-crop
+4.2 luminance, vs full frame 47.5; centre 405 of 1280 px), burned Arabic captions, titles/descriptions from
+supplied text, platform limits (Shorts 60 s / Reels 90 s / TikTok 600 s), thumbnails, source audio kept at
+the cut offset (decoded: mean -21.6 dB, max -7.0). Test files: public/test/long-test.mp4 (96 s 480x854) and
+long-test-169.mp4 (96 s 1280x720) — delete before shipping if the repo size matters.
+
+Sound design (#/sound/:id): CC0 library music + synthesized SFX (whoosh/impact/riser/drone/chime, generated
+with ffmpeg, labelled synthesized). Export with 13 tracks; levels decoded from the delivered MP4 with
+decodeAudioData (opening -23.8 RMS, middle -17.5, ending -14.4, peak -3.9).
+
+Timeline gaps closed and verified through the UI: empty space = black time (luminance 5.5 vs 125.6),
+per-clip text position/colour/size (top 3,131 px vs middle 3,187 px, none elsewhere), second video track as a
+layer with size/opacity/corner (0.32 tr = 7,618 px in that quadrant; 0.7 bl spread over the bottom half).
+
+Proof rules learned: never trust a captured blob reference (my own scripts overwrite it) — read the page's
+own export preview element or decode the delivered file; decodeAudioData works on our MP4s, use it for every
+level claim.
+
+Open items: a rare empty-view render right after navigation in the timeline page (unreproduced); the shorts
+"hook" is the caption/title, not a designed card; three platforms share one 9:16 file.
