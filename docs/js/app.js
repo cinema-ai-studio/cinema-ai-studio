@@ -1,14 +1,14 @@
-import { api, ApiError } from './api.js?v=my488ltj';
-import { setLocale, t, getLocale } from './i18n.js?v=my488ltj';
-import { icons, esc, initials, toast } from './ui.js?v=my488ltj';
-import { renderAuth } from './views/auth.js?v=my488ltj';
-import { renderDashboard } from './views/dashboard.js?v=my488ltj';
-import { renderStudio } from './views/studio.js?v=my488ltj';
-import { renderTemplates } from './views/templates.js?v=my488ltj';
-import { renderSettings } from './views/settings.js?v=my488ltj';
-import { renderPlans } from './views/plans.js?v=my488ltj';
-import { renderVfx } from './views/vfx.js?v=my488ltj';
-import { renderTimeline } from './views/timeline.js?v=my488ltj';
+import { api, ApiError } from './api.js?v=my4geiab';
+import { setLocale, t, getLocale } from './i18n.js?v=my4geiab';
+import { icons, esc, initials, toast } from './ui.js?v=my4geiab';
+import { renderAuth } from './views/auth.js?v=my4geiab';
+import { renderDashboard } from './views/dashboard.js?v=my4geiab';
+import { renderStudio } from './views/studio.js?v=my4geiab';
+import { renderTemplates } from './views/templates.js?v=my4geiab';
+import { renderSettings } from './views/settings.js?v=my4geiab';
+import { renderPlans } from './views/plans.js?v=my4geiab';
+import { renderVfx } from './views/vfx.js?v=my4geiab';
+import { renderTimeline } from './views/timeline.js?v=my4geiab';
 
 export const state = {
   me: null,

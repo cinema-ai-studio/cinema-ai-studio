@@ -2,10 +2,10 @@
 // Two ways to move a clip: drag it on a computer, or tap it and use the nudge buttons on a phone.
 // Undo and autosave are built in from the start, because losing an edit is the thing people notice.
 
-import { api } from '../api.js?v=my488ltj';
-import { esc } from '../ui.js?v=my488ltj';
-import { getLocale } from '../i18n.js?v=my488ltj';
-import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my488ltj';
+import { api } from '../api.js?v=my4geiab';
+import { esc } from '../ui.js?v=my4geiab';
+import { getLocale } from '../i18n.js?v=my4geiab';
+import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my4geiab';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 const PX_PER_SECOND = 46;
