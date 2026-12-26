@@ -1222,6 +1222,37 @@ const CAMERA_PHRASES = {
   handheld: 'gentle handheld camera drift',
 };
 
+// Animation providers. Agnes is the free default and needs no account. The paid ones are wired to the
+// same provider layer, but they only become selectable when their own server secret (or the user's
+// saved provider key) exists: no key means the row is disabled and says so, never a silent fallback.
+const ANIMATION_PROVIDERS = [
+  { id: 'agnes_video', ar: 'Agnes AI', en: 'Agnes AI', secret: 'AGNES_API_KEY', free: true, perSecond: 0, source: 'https://www.agnes-ai.com/en/docs/agnes-video-25-flash' },
+  { id: 'kling', ar: 'Kling AI', en: 'Kling AI', secret: 'KLING_API_KEY', free: false, perSecond: 0.16, source: 'https://klingai.com/dev' },
+  { id: 'runway', ar: 'Runway', en: 'Runway', secret: 'RUNWAY_API_KEY', free: false, perSecond: 0.23, source: 'https://runwayml.com/pricing' },
+  { id: 'veo', ar: 'Google Veo', en: 'Google Veo', secret: 'GEMINI_API_KEY', free: false, perSecond: 0.10, source: 'https://ai.google.dev/gemini-api/docs/pricing' },
+  { id: 'luma', ar: 'Luma AI', en: 'Luma AI', secret: 'LUMA_API_KEY', free: false, perSecond: 0.20, source: 'https://lumalabs.ai/api/pricing' },
+];
+const ANIMATION_IDS = ANIMATION_PROVIDERS.map((p) => p.id);
+
+async function providerReady(env, user, def) {
+  if (env[def.secret]) return true;
+  const row = await get(env, 'SELECT id FROM provider_configs WHERE user_id = ? AND provider = ?', [user.id, def.id]).catch(() => null);
+  return Boolean(row);
+}
+
+app.get('/api/animate/providers', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
+  const rows = [];
+  for (const def of ANIMATION_PROVIDERS) {
+    rows.push({
+      id: def.id, name: def, free: def.free, ready: await providerReady(c.env, user, def),
+      perSecond: def.perSecond, price4s: Number((def.perSecond * 4).toFixed(2)), source: def.source,
+    });
+  }
+  return json(c, { providers: rows, defaultProvider: 'agnes_video' });
+});
+
 function motionPrompt(base, camera) {
   const move = CAMERA_PHRASES[camera] || CAMERA_PHRASES.static;
   const clean = String(base || '').trim();
@@ -1248,21 +1279,27 @@ app.post('/api/animate', async (c) => {
     return err(c, 400, 'IMAGE_REQUIRED', 'The animation starts from a still: upload or pick a character image first.');
   }
   const seconds = Math.min(12, Math.max(4, Math.round(Number(body.seconds) || 4)));
+  const providerId = ANIMATION_IDS.includes(String(body.provider || '')) ? String(body.provider) : 'agnes_video';
+  const providerDef = ANIMATION_PROVIDERS.find((p) => p.id === providerId);
+  if (!(await providerReady(c.env, user, providerDef))) {
+    return err(c, 409, 'PROVIDER_NEEDS_KEY',
+      `${providerDef.en} has no key on this server yet. Add ${providerDef.secret} to the deployment secrets, or connect the provider in Settings.`);
+  }
   const camera = String(body.camera || scene.camera || 'static');
   const prompt = motionPrompt(body.prompt || scene.motionPrompt, camera);
   const ts = nowIso();
   const jobId = newId('job_');
   const request = { prompt, duration: seconds, aspect: project.aspect || '16:9', mode: 'image2video', imageUrl, camera, sceneId: scene.id };
   await run(c.env, 'INSERT INTO jobs (id, user_id, project_id, scene_id, type, provider, status, progress, request, result, credits_cost, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', [
-    jobId, user.id, project.id, scene.id, 'video', 'agnes_video', 'queued', 1, JSON.stringify(request), '{}', 0, ts, ts,
+    jobId, user.id, project.id, scene.id, 'video', providerId, 'queued', 1, JSON.stringify(request), '{}', 0, ts, ts,
   ]);
   scenes[idx] = {
     ...scene, status: 'queued', motionPrompt: String(body.prompt || scene.motionPrompt || ''), camera,
-    animation: { jobId, status: 'queued', seconds, camera, imageUrl, prompt, startedAt: ts },
+    animation: { jobId, status: 'queued', seconds, camera, imageUrl, prompt, provider: providerId, startedAt: ts },
   };
   await run(c.env, 'UPDATE projects SET scenes = ?, updated_at = ? WHERE id = ?', [JSON.stringify(scenes), ts, project.id]);
   await tick(c.env).catch(() => {});
-  return json(c, { taskId: jobId, status: 'queued', seconds, prompt });
+  return json(c, { taskId: jobId, status: 'queued', seconds, prompt, provider: providerId });
 });
 
 app.get('/api/animate/:taskId', async (c) => {
@@ -1947,21 +1984,25 @@ async function tick(env) {
   try {
     // One Agnes clip at a time: the free tier rejects a second concurrent submit with 429. The rest of
     // the queue waits in the database, so a long run can stop and pick up where it left off.
-    const agnesRunning = await get(env, "SELECT count(*) AS n FROM jobs WHERE status = 'running' AND provider = 'agnes_video'", []).catch(() => null);
-    let agnesFree = Number((agnesRunning && agnesRunning.n) || 0) === 0;
+    const idsSql = ANIMATION_IDS.map((id) => `'${id}'`).join(',');
+    const animRunning = await get(env, `SELECT count(*) AS n FROM jobs WHERE status = 'running' AND provider IN (${idsSql})`, []).catch(() => null);
+    let agnesFree = Number((animRunning && animRunning.n) || 0) === 0;
     const queued = await all(env, "SELECT * FROM jobs WHERE status = 'queued' AND type = 'video' ORDER BY created_at ASC LIMIT 4", []);
     for (const job of queued) {
       let config = null;
-      if (job.provider === 'agnes_video') {
+      if (ANIMATION_IDS.includes(job.provider)) {
         if (!agnesFree) continue;
         const req0 = JSON.parse(job.request || '{}');
         if (req0.retryAt && Date.parse(req0.retryAt) > Date.now()) continue;
-        if (!env.AGNES_API_KEY) {
+        const def = ANIMATION_PROVIDERS.find((p) => p.id === job.provider);
+        const saved = await get(env, 'SELECT * FROM provider_configs WHERE user_id = ? AND provider = ?', [job.user_id, job.provider]).catch(() => null);
+        if (env[def.secret]) config = { apiKey: env[def.secret] };
+        else if (saved) config = (await decryptJson(saved.config_enc, secret(env))) || {};
+        if (!config || !(config.apiKey || config.token)) {
           await markSceneFailed(env, job);
-          await finish(env, job, { status: 'failed', error_code: 'NO_KEY', error: 'The animation provider key is not set on this server.' });
+          await finish(env, job, { status: 'failed', error_code: 'NO_KEY', error: `${def.en} has no key on this server yet (${def.secret}).` });
           continue;
         }
-        config = { apiKey: env.AGNES_API_KEY, model: 'agnes-video-2.5-flash' };
         agnesFree = false;
       } else {
         const row = await get(env, 'SELECT * FROM provider_configs WHERE user_id = ? AND provider = ?', [job.user_id, job.provider]);

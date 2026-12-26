@@ -5,9 +5,9 @@
 // background, and camera movement. Hair and clothes move as part of the motion but are not controlled
 // on their own, and lip sync needs a paid provider, so that row is labelled and locked instead of faked.
 
-import { api } from '../api.js?v=my525gjf';
-import { esc } from '../ui.js?v=my525gjf';
-import { getLocale } from '../i18n.js?v=my525gjf';
+import { api } from '../api.js?v=my52cvi5';
+import { esc } from '../ui.js?v=my52cvi5';
+import { getLocale } from '../i18n.js?v=my52cvi5';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
@@ -39,7 +39,8 @@ function chip(status, progress) {
 
 export async function renderAnimate(ctx) {
   const { view, route } = ctx;
-  const projectsData = await api.get('/api/projects');
+  const [projectsData, provData] = await Promise.all([api.get('/api/projects'), api.get('/api/animate/providers')]);
+  const providers = provData.providers || [];
   const projects = projectsData.projects || [];
   const wanted = route.id || new URLSearchParams((location.hash.split('?')[1] || '')).get('project');
   let projectId = wanted || projects[0]?.id || null;
@@ -137,6 +138,17 @@ export async function renderAnimate(ctx) {
               <label class="label">${esc(L('الحركة المطلوبة', 'Motion prompt'))}</label>
               <textarea class="input" data-prompt rows="2" placeholder="${esc(L('مثال: البنت تلف راسها ناحية الكاميرا وتبتسم وشعرها يتحرك', 'e.g. the girl turns her head to the camera, smiles, her hair moves'))}">${esc(s.motionPrompt || s.prompt || '')}</textarea>
             </div>
+            <div class="field" style="margin:0 0 8px">
+              <label class="label">${esc(L('المزوّد', 'Provider'))}</label>
+              <select class="select" data-provider>
+                ${providers.map((pr) => {
+                  const name = L(pr.name.ar, pr.name.en);
+                  const price = pr.free ? L('مجاني', 'free') : `~$${pr.price4s} / 4s`;
+                  const label = pr.ready ? `${name} — ${price}` : `${name} — ${L('محتاج مفتاح', 'needs key')}`;
+                  return `<option value="${esc(pr.id)}" ${pr.ready ? '' : 'disabled'} ${(s.animation?.provider || 'agnes_video') === pr.id ? 'selected' : ''}>${esc(label)}</option>`;
+                }).join('')}
+              </select>
+            </div>
             <div style="display:flex;gap:8px;margin-bottom:8px">
               <select class="select" data-camera style="flex:1">
                 ${CAMERAS.map((c) => `<option value="${c.id}" ${(s.camera || 'static') === c.id ? 'selected' : ''}>${esc(L(c.ar, c.en))}</option>`).join('')}
@@ -168,6 +180,7 @@ export async function renderAnimate(ctx) {
   async function submit(scene, card) {
     const prompt = card.querySelector('[data-prompt]').value.trim();
     const camera = card.querySelector('[data-camera]').value;
+    const provider = card.querySelector('[data-provider]').value;
     const seconds = Math.min(12, Math.max(4, Math.round(Number(card.querySelector('[data-seconds]').value) || 4)));
     const img = sceneImage(scene);
     const msg = card.querySelector('[data-msg]');
@@ -181,7 +194,7 @@ export async function renderAnimate(ctx) {
     msg.textContent = L('بيتبعت للمزوّد...', 'Sending to the provider...');
     try {
       const res = await api.post('/api/animate', {
-        projectId: project.id, sceneId: scene.id, imageUrl: img, prompt, camera, seconds,
+        projectId: project.id, sceneId: scene.id, imageUrl: img, prompt, camera, seconds, provider,
       });
       msg.textContent = L('في الطابور. الطابور المجاني مشترك، فممكن يستنى شوية.', 'Queued. The free queue is shared, so it can wait a little.');
       poll(res.taskId);
@@ -251,6 +264,7 @@ export async function renderAnimate(ctx) {
         const res = await api.post('/api/animate', {
           projectId: project.id, sceneId: s.id, imageUrl: img,
           prompt: s.motionPrompt || s.prompt || '', camera: s.camera || 'push_in', seconds: 4,
+          provider: s.animation?.provider || 'agnes_video',
         });
         poll(res.taskId);
         queued += 1;
