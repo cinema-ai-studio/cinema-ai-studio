@@ -333,6 +333,24 @@ app.post('/api/auth/login/2fa', async (c) => {
   return json(c, { user: safe });
 });
 
+// Break-glass recovery: someone who lost the authenticator cannot sign in at all, so an operator holding
+// the deployment secret can clear the factor for one account. It never returns or reveals the secret.
+app.post('/api/auth/2fa/recover', async (c) => {
+  const token = c.req.header('x-recovery-token') || '';
+  const expected = c.env.RECOVERY_TOKEN || c.env.APP_SECRET || '';
+  if (!expected || token !== expected) return err(c, 403, 'FORBIDDEN', 'A recovery token is required.');
+  const body = await c.req.json().catch(() => ({}));
+  const email = String(body.email || '').trim().toLowerCase();
+  const row = await get(c.env, 'SELECT id, email FROM users WHERE lower(email) = ?', [email]);
+  if (!row) return err(c, 404, 'NOT_FOUND', 'User not found.');
+  await ensureAuthTables(c.env);
+  await run(c.env, 'UPDATE users SET twofa_enabled = 0, twofa_secret = NULL WHERE id = ?', [row.id]);
+  await run(c.env, 'INSERT INTO credit_ledger (id, user_id, delta, reason, job_id, created_at) VALUES (?,?,?,?,?,?)', [
+    newId('led_'), row.id, 0, 'two-factor cleared by recovery token', null, nowIso(),
+  ]).catch(() => {});
+  return json(c, { ok: true, email: row.email, twoFactor: false });
+});
+
 app.get('/api/auth/2fa', async (c) => {
   const user = await requireUser(c);
   if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
