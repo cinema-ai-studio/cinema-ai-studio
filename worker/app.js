@@ -1307,7 +1307,9 @@ async function ensureAdminColumn(env) {
 
 async function requireAdmin(c) {
   const user = await requireUser(c);
-  if (!user) return FORBIDDEN(c);
+  // Return null, never the error Response: a Response is truthy and the handler would go on and serve
+  // the data it was supposed to refuse. The caller writes the 403.
+  if (!user) return null;
   await ensureAdminColumn(c.env);
   const row = await get(c.env, 'SELECT admin FROM users WHERE id = ?', [user.id]).catch(() => null);
   if (!row || !Number(row.admin)) return null;
