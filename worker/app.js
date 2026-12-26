@@ -1470,6 +1470,76 @@ app.get('/api/admin/providers', async (c) => {
   });
 });
 
+app.delete('/api/admin/providers/:id', async (c) => {
+  const user = await requireAdmin(c);
+  if (!user) return FORBIDDEN(c);
+  const row = await get(c.env, 'SELECT * FROM provider_configs WHERE id = ?', [c.req.param('id')]);
+  if (!row) return err(c, 404, 'NOT_FOUND', 'Provider config not found.');
+  await run(c.env, 'DELETE FROM provider_configs WHERE id = ?', [row.id]);
+  await run(c.env, 'INSERT INTO credit_ledger (id, user_id, delta, reason, job_id, created_at) VALUES (?,?,?,?,?,?)', [
+    newId('led_'), row.user_id, 0, `provider-removed:${row.provider} (by ${user.email})`, null, nowIso(),
+  ]);
+  return json(c, { ok: true, removed: { id: row.id, provider: row.provider, userId: row.user_id } });
+});
+
+app.post('/api/admin/providers/:id/test', async (c) => {
+  const user = await requireAdmin(c);
+  if (!user) return FORBIDDEN(c);
+  const row = await get(c.env, 'SELECT * FROM provider_configs WHERE id = ?', [c.req.param('id')]);
+  if (!row) return err(c, 404, 'NOT_FOUND', 'Provider config not found.');
+  const entry = catalogEntry(row.provider);
+  if (!entry) return err(c, 404, 'UNKNOWN_PROVIDER', 'Unknown provider.');
+  const config = (await decryptJson(row.config_enc, secret(c.env))) || {};
+  let result;
+  try {
+    result = await entry.adapter.test(config);
+  } catch (e) {
+    result = { ok: false, error: e.message };
+  }
+  await run(c.env, 'UPDATE provider_configs SET status = ?, last_checked_at = ?, last_error = ? WHERE id = ?', [
+    result?.ok ? 'connected' : 'unverified', nowIso(), result?.ok ? null : String(result?.error || 'test failed').slice(0, 300), row.id,
+  ]);
+  return json(c, { ok: !!result?.ok, provider: row.provider, userId: row.user_id, detail: result?.error || null });
+});
+
+app.post('/api/admin/providers', async (c) => {
+  const user = await requireAdmin(c);
+  if (!user) return FORBIDDEN(c);
+  const body = await c.req.json().catch(() => ({}));
+  const target = await get(c.env, 'SELECT id, email FROM users WHERE id = ?', [body.userId]);
+  if (!target) return err(c, 404, 'NOT_FOUND', 'User not found.');
+  const entry = catalogEntry(String(body.provider || ''));
+  if (!entry) return err(c, 404, 'UNKNOWN_PROVIDER', 'Unknown provider.');
+  if (entry.disabled) return err(c, 409, 'PROVIDER_DISABLED', `${entry.name.en} is turned off: it has no free path.`);
+  const incoming = body.config || {};
+  const existingRow = await get(c.env, 'SELECT * FROM provider_configs WHERE user_id = ? AND provider = ?', [target.id, entry.id]);
+  const existing = existingRow ? (await decryptJson(existingRow.config_enc, secret(c.env))) || {} : {};
+  const merged = { ...existing };
+  for (const field of entry.fields) {
+    const value = incoming[field.key];
+    if (value === undefined) continue;
+    if (field.secret && /^.{2}••••/.test(String(value))) continue;
+    merged[field.key] = value;
+  }
+  for (const field of entry.fields) {
+    if (field.required && !merged[field.key] && !field.default) return err(c, 400, 'FIELD_REQUIRED', `Missing field: ${field.key}`);
+    if (merged[field.key] === undefined && field.default) merged[field.key] = field.default;
+  }
+  const enc = await encryptJson(merged, secret(c.env));
+  if (existingRow) {
+    await run(c.env, 'UPDATE provider_configs SET config_enc = ?, status = ?, last_error = NULL WHERE id = ?', [enc, 'unverified', existingRow.id]);
+  } else {
+    await run(c.env, 'INSERT INTO provider_configs (id, user_id, provider, config_enc, status, created_at) VALUES (?,?,?,?,?,?)', [
+      newId('prv_'), target.id, entry.id, enc, 'unverified', nowIso(),
+    ]);
+  }
+  // The key itself is never returned: only who changed it and for which account.
+  await run(c.env, 'INSERT INTO credit_ledger (id, user_id, delta, reason, job_id, created_at) VALUES (?,?,?,?,?,?)', [
+    newId('led_'), target.id, 0, `provider-saved:${entry.id} (by ${user.email})`, null, nowIso(),
+  ]);
+  return json(c, { ok: true, provider: entry.id, userId: target.id, updated: !!existingRow });
+});
+
 app.get('/api/admin/logs', async (c) => {
   const user = await requireAdmin(c);
   if (!user) return FORBIDDEN(c);
