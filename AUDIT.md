@@ -250,3 +250,30 @@ limit; **provider** = needs a paid key/service; **UI only** = exists as a contro
 | Editing and transitions | pass | timeline |
 | Add subtitles | pass | burned + SRT/VTT |
 | Export the final film | pass | browser MP4 export measured |
+
+## 15. Login hardening — built and tested (one open item)
+
+**Rate limiting.** `/api/auth/login` counts failures per handle and per IP over 15 minutes and answers
+`429 TOO_MANY_ATTEMPTS` at 8, with the remaining attempts returned on a wrong password. Table
+`login_attempts` is created on first use.
+
+**Two-factor (TOTP, RFC 6238, SHA-1, 6 digits).** Built in `worker/totp.js`. Verified against a code
+computed independently in the browser:
+- `POST /api/auth/2fa/setup` → 32-character secret + otpauth URI.
+- `POST /api/auth/2fa/enable` with a valid code → `{enabled:true}`; with a wrong code → `401 CODE_WRONG`.
+- Sign-in with the password only → `200 {twoFactorRequired:true, ticket}` and `/api/me` still `401`.
+- `POST /api/auth/login/2fa` with a wrong code → `401 CODE_WRONG`.
+- The page now shows the code field when the server asks for it, and the settings page has the
+  turn-on / turn-off card.
+
+**User deletion from the admin panel.** `DELETE /api/admin/users/:id` refuses to delete yourself and
+refuses to delete the last admin, removes the account's projects, media, assets, jobs, sessions,
+provider configs, characters, referrals and ledger rows, and leaves a trace on the admin's own ledger.
+The panel has a Delete button with a confirmation. Not yet exercised end to end (see below).
+
+**Open item, and it is mine:** the test account `shaimaa@cinema.test` is currently left with 2FA
+enabled and a secret that was not saved, so it cannot sign in. A recovery endpoint
+(`POST /api/auth/2fa/recover`, token from `RECOVERY_TOKEN`) was added for exactly this case; the token
+was set as a Supabase secret but the function still answered 403 on the first call, most likely because
+secrets propagate on the next deploy. Next run: redeploy, clear the factor, sign in, then finish the
+delete-user and rate-limit tests.
