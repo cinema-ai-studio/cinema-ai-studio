@@ -50,6 +50,13 @@ const PLAN_TIERS = [
 
 async function ensurePlans(env) {
   try {
+    const ddl = "CREATE TABLE IF NOT EXISTS plans (id TEXT PRIMARY KEY, name_ar TEXT NOT NULL, name_en TEXT NOT NULL, price INTEGER NOT NULL DEFAULT 0, credits INTEGER NOT NULL DEFAULT 0, max_resolution TEXT NOT NULL DEFAULT '720p', watermark INTEGER NOT NULL DEFAULT 0, concurrency INTEGER NOT NULL DEFAULT 1, features_ar TEXT NOT NULL DEFAULT '[]', features_en TEXT NOT NULL DEFAULT '[]', sort INTEGER NOT NULL DEFAULT 0)";
+    if (env.PG) await env.PG.unsafe(ddl);
+    else await env.DB.prepare(ddl).run();
+  } catch (e) {
+    console.error('[plans-ddl]', e.message);
+  }
+  try {
     const row = await get(env, 'SELECT count(*) AS n FROM plans', []);
     if (row && Number(row.n) >= PLAN_TIERS.length) return;
   } catch {
@@ -1516,7 +1523,9 @@ app.get('/api/admin/audit', async (c) => {
     { name: 'formats', method: 'GET', path: '/api/formats' },
     { name: 'providers', method: 'GET', path: '/api/providers' },
   ];
-  const origin = new URL(c.req.url).origin;
+  const self = new URL(c.req.url);
+  const basePath = self.pathname.replace(/\/api\/.*$/, '');
+  const origin = `${self.origin}${basePath}`;
   const timings = [];
   for (const p of probes) {
     const start = Date.now();
