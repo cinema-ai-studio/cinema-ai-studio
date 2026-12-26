@@ -119,6 +119,16 @@ export async function renderTimeline(ctx) {
           <button class="btn primary" id="tl-export">${esc(L('تصدير من الخط الزمني', 'Export from the timeline'))}</button>
           <input id="tl-overlay-file" type="file" accept="video/*" style="display:none" />
         </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
+          <span style="font-size:12.5px;color:var(--muted)">${esc(L('موسيقى من المكتبة', 'Music from the library'))}</span>
+          <select class="input" id="tl-music" style="max-width:240px">
+            <option value="Ancient_Power_Of_Serpents.mp3">Ancient Power Of Serpents</option>
+            <option value="BattleLoop2.mp3">Battle Loop 2</option>
+            <option value="ChoirChordsBassMaster.mp3">Choir Chords Bass</option>
+            <option value="Fantasy_Choir_1.mp3">Fantasy Choir 1</option>
+          </select>
+          <button class="btn" id="tl-add-music">${esc(L('أضيفي للمسار الصوتي', 'Add to the audio lane'))}</button>
+        </div>
         <div class="muted" id="tl-export-progress" style="font-size:12.5px;margin-top:8px"></div>
         <div id="tl-export-out" style="margin-top:8px"></div>
         <div id="tl-nudge" style="display:none;gap:6px;flex-wrap:wrap;margin-top:10px;align-items:center"></div>
@@ -315,6 +325,26 @@ export async function renderTimeline(ctx) {
       scheduleSave();
     }
     overlayInput.click();
+  };
+
+  view.querySelector('#tl-add-music').onclick = () => {
+    const name = view.querySelector('#tl-music').value;
+    let audioLane = timeline.tracks.find((t) => t.kind === 'audio');
+    if (!audioLane) {
+      audioLane = { id: uid('trk'), kind: 'audio', name: 'Audio', clips: [] };
+      timeline.tracks.push(audioLane);
+    }
+    pushUndo();
+    audioLane.clips.push({
+      id: uid('clip'),
+      label: name.replace(/\.mp3$/, ''),
+      start: 0,
+      duration: 45,
+      url: `audio/${name}`,
+      volume: 0.22,
+    });
+    renderLanes();
+    scheduleSave();
   };
 
   overlayInput.onchange = async () => {
