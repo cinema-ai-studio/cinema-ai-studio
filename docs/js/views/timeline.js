@@ -2,10 +2,10 @@
 // Two ways to move a clip: drag it on a computer, or tap it and use the nudge buttons on a phone.
 // Undo and autosave are built in from the start, because losing an edit is the thing people notice.
 
-import { api } from '../api.js?v=my4i6jqp';
-import { esc } from '../ui.js?v=my4i6jqp';
-import { getLocale } from '../i18n.js?v=my4i6jqp';
-import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my4i6jqp';
+import { api } from '../api.js?v=my4iiatv';
+import { esc } from '../ui.js?v=my4iiatv';
+import { getLocale } from '../i18n.js?v=my4iiatv';
+import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my4iiatv';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 const PX_PER_SECOND = 46;
@@ -88,12 +88,15 @@ export async function renderTimeline(ctx) {
 
   view.innerHTML = `<div class="card"><p class="muted">${esc(L('بنجهّز الخط الزمني…', 'Loading the timeline…'))}</p></div>`;
   let data;
+  // A second render can replace #view while this one is waiting; write nothing in that case.
+  const viewAtStart = view;
   try {
     data = await api.get(`/api/projects/${projectId}`);
   } catch (err) {
     view.innerHTML = `<div class="card"><p class="muted">${esc(err.message || 'load-failed')}</p></div>`;
     return null;
   }
+  if (!viewAtStart.isConnected) return null;
   const project = data.project;
   let timeline = fromProject(project);
   let droppedSessionClips = 0;
@@ -531,6 +534,7 @@ export async function renderTimeline(ctx) {
           progressEl.textContent = `${L('بيتصدّر…', 'Exporting…')} ${pct}%`;
         },
       });
+      window.__lastExport = res.blob; // a stable reference for checks, instead of hooking createObjectURL
       progressEl.textContent = `${L('خلص', 'Done')}: ${width}×${height} · ${(res.blob.size / 1048576).toFixed(1)} MB · ${res.durationSeconds}${L(' ثانية', 's')} · ${res.scenes} ${L('مقطع', 'clips')}`;
       const url = URL.createObjectURL(res.blob);
       outEl.innerHTML = `<video controls playsinline style="width:100%;max-width:360px;border-radius:12px;background:#000" src="${url}"></video>`;

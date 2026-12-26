@@ -2,10 +2,10 @@
 // scene says and how long it is, with volume, fades, ducking under dialogue and a mastering pass.
 // There is no free engine that writes original music, so nothing here pretends to.
 
-import { api } from '../api.js?v=my4i6jqp';
-import { esc } from '../ui.js?v=my4i6jqp';
-import { getLocale } from '../i18n.js?v=my4i6jqp';
-import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my4i6jqp';
+import { api } from '../api.js?v=my4iiatv';
+import { esc } from '../ui.js?v=my4iiatv';
+import { getLocale } from '../i18n.js?v=my4iiatv';
+import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my4iiatv';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
@@ -56,7 +56,9 @@ export async function renderSound(ctx) {
   view.innerHTML = `<div class="card"><p class="muted">${esc(L('افتحي مشروع الأول.', 'Open a project first.'))}</p></div>`;
   if (!projectId) return null;
 
+  const viewAtStart = view;
   const data = await api.get(`/api/projects/${projectId}`);
+  if (!viewAtStart.isConnected) return null;
   const project = data.project;
   const scenes = project.scenes || [];
   const matches = scenes.map((scene) => pickTrack(scene));
@@ -237,6 +239,7 @@ export async function renderSound(ctx) {
           statusEl.textContent = `${L('بيتصدّر…', 'Exporting…')} ${pct}%`;
         },
       });
+      window.__lastExport = res.blob;
       statusEl.textContent = `${L('خلص', 'Done')}: ${res.durationSeconds}${L('ث', 's')} · ${(res.blob.size / 1048576).toFixed(1)} MB · ${L('مسارات', 'tracks')} ${res.audio.tracks} · ${res.audio.ducked ? L('خفض تحت الحوار', 'ducked under dialogue') : L('من غير خفض', 'no ducking')}`;
       const url = URL.createObjectURL(res.blob);
       outEl.innerHTML = `<video controls playsinline style="width:100%;max-width:320px;border-radius:12px;background:#000" src="${url}"></video>`;
