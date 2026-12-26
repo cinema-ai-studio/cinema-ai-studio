@@ -257,6 +257,7 @@ export async function renderAds(ctx) {
         grade: style.grade,
         format: 'ads',
         brand: { name, color: brandColor, textColor, logoUrl: logoUrl || null },
+        product: { name, description },
         ads: { style: style.id, template: template.id, aspect, offer: offer || null },
         musicTracks: [{ name: style.music.replace(/\.mp3$/, ''), url: `audio/${style.music}`, start: 0, span: template.seconds * roles.length, volume: 0.18, loop: true }],
       };

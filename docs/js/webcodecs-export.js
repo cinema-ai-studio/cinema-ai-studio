@@ -9,7 +9,7 @@
 // A scene without a real video URL is skipped; a track that will not load is reported, never
 // replaced with silence pretending to be it.
 
-import { Muxer, ArrayBufferTarget } from './vendor/mp4-muxer.js?v=my4veazg';
+import { Muxer, ArrayBufferTarget } from './vendor/mp4-muxer.js?v=my4vjiie';
 
 const VIDEO_CODECS = ['avc1.42E01E', 'avc1.4D401F', 'avc1.640028'];
 const AUDIO_CODECS = ['opus'];
@@ -626,7 +626,7 @@ export async function exportProjectMp4(scenes, opts = {}) {
     master.attack.value = 0.004;
     master.release.value = 0.2;
     const makeup = offline.createGain();
-    makeup.gain.value = Number(opts.audio && opts.audio.makeupGain) || 1.25;
+    makeup.gain.value = Number(opts.audio && opts.audio.makeupGain) || 1.0;
     master.connect(makeup);
     makeup.connect(offline.destination);
     let sceneStart = 0;
@@ -639,7 +639,12 @@ export async function exportProjectMp4(scenes, opts = {}) {
           const buffer = await fetchAudioBuffer(offline, scene.voiceUrl);
           const src = offline.createBufferSource();
           src.buffer = buffer;
-          src.connect(master);
+          // Speech arrives at full scale; a per-voice trim keeps the mix under the compressor's ceiling
+          // instead of squashing it into a wall.
+          const voiceGain = offline.createGain();
+          voiceGain.gain.value = Number(opts.audio && opts.audio.voiceGain) || 0.8;
+          src.connect(voiceGain);
+          voiceGain.connect(master);
           const at = Math.min(sceneStart, totalSeconds);
           src.start(at);
           voiceWindows.push({ start: at, end: Math.min(totalSeconds, at + (buffer.duration || clipDur)) });

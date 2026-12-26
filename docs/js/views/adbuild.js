@@ -4,10 +4,10 @@
 // voiceover comes from the free voice engine and the music from the CC0 library. The file that comes
 // out is the file the browser encoded, not a claim that something rendered.
 
-import { api } from '../api.js?v=my4veazg';
-import { esc } from '../ui.js?v=my4veazg';
-import { getLocale } from '../i18n.js?v=my4veazg';
-import { exportProjectMp4 } from '../webcodecs-export.js?v=my4veazg';
+import { api } from '../api.js?v=my4vjiie';
+import { esc } from '../ui.js?v=my4vjiie';
+import { getLocale } from '../i18n.js?v=my4vjiie';
+import { exportProjectMp4 } from '../webcodecs-export.js?v=my4vjiie';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
@@ -28,9 +28,12 @@ export async function renderAdBuild(ctx) {
   const music = (project.settings?.musicTracks || [])[0] || null;
   const [w, h] = SIZES[project.aspect] || SIZES['9:16'];
 
+  // The benefit line is the first clause of the description the user actually wrote, not a guess.
+  const description = project.settings?.product?.description || '';
+  const benefit = description.split(/[.،,\n]/)[0].trim().slice(0, 70) || scenes[1]?.text || '';
   const copy = {
     headline: brand.name || project.title,
-    benefit: (scenes[1]?.text || '').replace(/^[^.。]*?(?=في|من)/, '') || scenes[1]?.text || '',
+    benefit,
     offer: ads.offer || '',
     cta: scenes[scenes.length - 1]?.text || L('اطلبه الآن', 'Order it now'),
   };
