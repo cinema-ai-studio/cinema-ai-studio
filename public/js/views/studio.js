@@ -1004,7 +1004,9 @@ export async function renderStudio(ctx) {
                 grain: document.getElementById('fx-grain')?.checked ? 0.5 : 0,
                 shake: Number(document.getElementById('fx-shake')?.value || 0),
               };
+              try { window.__studioAudioOpts = JSON.parse(JSON.stringify(audioOpts)); } catch { window.__studioAudioOpts = audioOpts; }
               result = await exportProjectMp4(scenes, { width: dims.width, height: dims.height, fps: 30, audio: audioOpts, effects, onProgress });
+              try { window.__studioAudioReport = result.audio; } catch { /* diagnostics only */ }
             } catch (err) {
               result = null;
             }

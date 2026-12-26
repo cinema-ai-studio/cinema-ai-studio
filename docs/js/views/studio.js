@@ -1,10 +1,10 @@
-import { api } from '../api.js?v=my4zo2x7';
-import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my4zo2x7';
-import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my4zo2x7';
-import { generateInBrowser } from '../browser-gen.js?v=my4zo2x7';
-import { t, localized } from '../i18n.js?v=my4zo2x7';
-import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my4zo2x7';
-import { state, navigate, refreshMe } from '../app.js?v=my4zo2x7';
+import { api } from '../api.js?v=my500g69';
+import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my500g69';
+import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my500g69';
+import { generateInBrowser } from '../browser-gen.js?v=my500g69';
+import { t, localized } from '../i18n.js?v=my500g69';
+import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my500g69';
+import { state, navigate, refreshMe } from '../app.js?v=my500g69';
 
 // Bundled CC0 music. The free serverless host cannot render music (no ffmpeg), so the app ships
 // a small library of public-domain tracks and mixes the chosen one in the browser export.
@@ -1004,7 +1004,9 @@ export async function renderStudio(ctx) {
                 grain: document.getElementById('fx-grain')?.checked ? 0.5 : 0,
                 shake: Number(document.getElementById('fx-shake')?.value || 0),
               };
+              try { window.__studioAudioOpts = JSON.parse(JSON.stringify(audioOpts)); } catch { window.__studioAudioOpts = audioOpts; }
               result = await exportProjectMp4(scenes, { width: dims.width, height: dims.height, fps: 30, audio: audioOpts, effects, onProgress });
+              try { window.__studioAudioReport = result.audio; } catch { /* diagnostics only */ }
             } catch (err) {
               result = null;
             }
