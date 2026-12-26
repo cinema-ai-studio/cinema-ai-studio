@@ -90,8 +90,9 @@ export async function renderShorts(ctx) {
   const countEl = view.querySelector('#shorts-count');
 
   const updateTitles = () => {
-  // titles and descriptions, written from the text she supplied — not invented from the video
-  const supplied = String(textEl.value || '').trim();
+  // Read the fields fresh every time: a re-render can replace the elements the closure was made with.
+  const liveText = document.getElementById('shorts-text');
+  const supplied = String((liveText && liveText.value) || '').trim();
   const firstLine = (supplied.split(/[.!؟\n]/)[0] || '').trim();
   const tags = L('#فيديو #تسويق #محتوى', '#video #marketing #content');
   const titleEl = document.getElementById('shorts-titles');
@@ -124,7 +125,8 @@ export async function renderShorts(ctx) {
   }
   };
 
-  textEl.addEventListener('input', updateTitles);
+  const liveTextEl = document.getElementById('shorts-text');
+  if (liveTextEl) liveTextEl.addEventListener('input', updateTitles);
 
   fileInput.onchange = async () => {
     const file = fileInput.files && fileInput.files[0];
@@ -314,6 +316,8 @@ export async function renderShorts(ctx) {
       };
     });
 
+    const freshText = document.getElementById('shorts-text');
+    if (freshText && freshText !== liveTextEl) freshText.addEventListener('input', updateTitles);
     updateTitles();
     statusEl.textContent += ` · ${L('التقدير بيعتمد على الصورة والصوت، مش على فهم الكلام.', 'The score uses picture and sound, not an understanding of the speech.')}`;
   };
