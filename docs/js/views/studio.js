@@ -1,10 +1,10 @@
-import { api } from '../api.js?v=my4zakn6';
-import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my4zakn6';
-import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my4zakn6';
-import { generateInBrowser } from '../browser-gen.js?v=my4zakn6';
-import { t, localized } from '../i18n.js?v=my4zakn6';
-import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my4zakn6';
-import { state, navigate, refreshMe } from '../app.js?v=my4zakn6';
+import { api } from '../api.js?v=my4zo2x7';
+import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my4zo2x7';
+import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my4zo2x7';
+import { generateInBrowser } from '../browser-gen.js?v=my4zo2x7';
+import { t, localized } from '../i18n.js?v=my4zo2x7';
+import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my4zo2x7';
+import { state, navigate, refreshMe } from '../app.js?v=my4zo2x7';
 
 // Bundled CC0 music. The free serverless host cannot render music (no ffmpeg), so the app ships
 // a small library of public-domain tracks and mixes the chosen one in the browser export.
@@ -976,7 +976,13 @@ export async function renderStudio(ctx) {
           };
           const pickedTrack = document.getElementById('music-track')?.value || project?.settings?.musicTrack || '';
           const pickedUrl = pickedTrack ? new URL(`audio/${pickedTrack}`, location.href).href : null;
-          const timelineTracks = (project?.settings?.audioTracks || []).map((tr) => ({
+          // The ad studio stores its bed in musicTracks; the timeline stores it in audioTracks. Both are
+          // real tracks of this project and both belong in the exported mix.
+          const storedTracks = [
+            ...(project?.settings?.audioTracks || []),
+            ...(project?.settings?.musicTracks || []),
+          ];
+          const timelineTracks = storedTracks.map((tr) => ({
             url: tr.url, start: Number(tr.start) || 0, volume: Number(tr.volume ?? project?.settings?.musicVolume ?? 0.18), loop: true,
           }));
           const audioOpts = {
