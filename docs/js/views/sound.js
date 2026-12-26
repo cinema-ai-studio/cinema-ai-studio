@@ -2,10 +2,10 @@
 // scene says and how long it is, with volume, fades, ducking under dialogue and a mastering pass.
 // There is no free engine that writes original music, so nothing here pretends to.
 
-import { api } from '../api.js?v=my4iiort';
-import { esc } from '../ui.js?v=my4iiort';
-import { getLocale } from '../i18n.js?v=my4iiort';
-import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my4iiort';
+import { api } from '../api.js?v=my4ikhla';
+import { esc } from '../ui.js?v=my4ikhla';
+import { getLocale } from '../i18n.js?v=my4ikhla';
+import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my4ikhla';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
@@ -56,9 +56,7 @@ export async function renderSound(ctx) {
   view.innerHTML = `<div class="card"><p class="muted">${esc(L('افتحي مشروع الأول.', 'Open a project first.'))}</p></div>`;
   if (!projectId) return null;
 
-  const viewAtStart = view;
   const data = await api.get(`/api/projects/${projectId}`);
-  if (!viewAtStart.isConnected) return null;
   const project = data.project;
   const scenes = project.scenes || [];
   const matches = scenes.map((scene) => pickTrack(scene));

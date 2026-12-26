@@ -56,9 +56,7 @@ export async function renderSound(ctx) {
   view.innerHTML = `<div class="card"><p class="muted">${esc(L('افتحي مشروع الأول.', 'Open a project first.'))}</p></div>`;
   if (!projectId) return null;
 
-  const viewAtStart = view;
   const data = await api.get(`/api/projects/${projectId}`);
-  if (!viewAtStart.isConnected) return null;
   const project = data.project;
   const scenes = project.scenes || [];
   const matches = scenes.map((scene) => pickTrack(scene));

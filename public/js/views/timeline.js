@@ -88,15 +88,12 @@ export async function renderTimeline(ctx) {
 
   view.innerHTML = `<div class="card"><p class="muted">${esc(L('بنجهّز الخط الزمني…', 'Loading the timeline…'))}</p></div>`;
   let data;
-  // A second render can replace #view while this one is waiting; write nothing in that case.
-  const viewAtStart = view;
   try {
     data = await api.get(`/api/projects/${projectId}`);
   } catch (err) {
     view.innerHTML = `<div class="card"><p class="muted">${esc(err.message || 'load-failed')}</p></div>`;
     return null;
   }
-  if (!viewAtStart.isConnected) return null;
   const project = data.project;
   let timeline = fromProject(project);
   let droppedSessionClips = 0;
