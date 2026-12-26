@@ -1,10 +1,10 @@
-import { api } from '../api.js?v=my4yf4tk';
-import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my4yf4tk';
-import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my4yf4tk';
-import { generateInBrowser } from '../browser-gen.js?v=my4yf4tk';
-import { t, localized } from '../i18n.js?v=my4yf4tk';
-import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my4yf4tk';
-import { state, navigate, refreshMe } from '../app.js?v=my4yf4tk';
+import { api } from '../api.js?v=my4zakn6';
+import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my4zakn6';
+import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my4zakn6';
+import { generateInBrowser } from '../browser-gen.js?v=my4zakn6';
+import { t, localized } from '../i18n.js?v=my4zakn6';
+import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my4zakn6';
+import { state, navigate, refreshMe } from '../app.js?v=my4zakn6';
 
 // Bundled CC0 music. The free serverless host cannot render music (no ffmpeg), so the app ships
 // a small library of public-domain tracks and mixes the chosen one in the browser export.
@@ -951,9 +951,10 @@ export async function renderStudio(ctx) {
         clientExportBtn.title = t('studio.clientExportUnsupported');
       }
       clientExportBtn.onclick = async () => {
-        const scenes = (project?.scenes || []).filter((sc) => sc.videoUrl).map((sc) => ({
+        const scenes = (project?.scenes || []).filter((sc) => sc.videoUrl || sc.imageUrl).map((sc) => ({
           id: sc.id,
-          videoUrl: sc.videoUrl,
+          videoUrl: sc.videoUrl || null,
+          imageUrl: sc.videoUrl ? null : sc.imageUrl || null,
           duration: sc.duration,
           voiceUrl: sc.voiceUrl || null,
           speed: Number(sc.speed) || 1,
@@ -1022,7 +1023,13 @@ export async function renderStudio(ctx) {
     }
     const exportBtn = document.getElementById('export-btn');
     if (exportBtn) {
+      // Same browser exporter as the timeline: it is the only path that can actually produce a file here.
       exportBtn.onclick = async () => {
+        const target = document.getElementById('client-export-btn');
+        if (target) {
+          target.click();
+          return;
+        }
         exportBtn.disabled = true;
         try {
           await api.post(`/api/projects/${projectId}/export`, {

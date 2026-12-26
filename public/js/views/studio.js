@@ -951,9 +951,10 @@ export async function renderStudio(ctx) {
         clientExportBtn.title = t('studio.clientExportUnsupported');
       }
       clientExportBtn.onclick = async () => {
-        const scenes = (project?.scenes || []).filter((sc) => sc.videoUrl).map((sc) => ({
+        const scenes = (project?.scenes || []).filter((sc) => sc.videoUrl || sc.imageUrl).map((sc) => ({
           id: sc.id,
-          videoUrl: sc.videoUrl,
+          videoUrl: sc.videoUrl || null,
+          imageUrl: sc.videoUrl ? null : sc.imageUrl || null,
           duration: sc.duration,
           voiceUrl: sc.voiceUrl || null,
           speed: Number(sc.speed) || 1,
@@ -1022,7 +1023,13 @@ export async function renderStudio(ctx) {
     }
     const exportBtn = document.getElementById('export-btn');
     if (exportBtn) {
+      // Same browser exporter as the timeline: it is the only path that can actually produce a file here.
       exportBtn.onclick = async () => {
+        const target = document.getElementById('client-export-btn');
+        if (target) {
+          target.click();
+          return;
+        }
         exportBtn.disabled = true;
         try {
           await api.post(`/api/projects/${projectId}/export`, {
