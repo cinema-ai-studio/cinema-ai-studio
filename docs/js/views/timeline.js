@@ -2,10 +2,10 @@
 // Two ways to move a clip: drag it on a computer, or tap it and use the nudge buttons on a phone.
 // Undo and autosave are built in from the start, because losing an edit is the thing people notice.
 
-import { api } from '../api.js?v=my4gl0t3';
-import { esc } from '../ui.js?v=my4gl0t3';
-import { getLocale } from '../i18n.js?v=my4gl0t3';
-import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my4gl0t3';
+import { api } from '../api.js?v=my4gqren';
+import { esc } from '../ui.js?v=my4gqren';
+import { getLocale } from '../i18n.js?v=my4gqren';
+import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my4gqren';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 const PX_PER_SECOND = 46;
@@ -383,17 +383,22 @@ export async function renderTimeline(ctx) {
     const second = timeline.tracks.find((t) => t.kind === 'video' && t.name === 'Video 2');
     if (!second) return;
     pushUndo();
-    // A blob: URL dies with the page, so the overlay picture would be gone on the next visit.
-    // Small clips are stored inline instead, which survives a reload and the export reads it back.
+    // The clip is uploaded and kept as a media asset; the timeline only stores its URL, so the
+    // project stays small and the picture survives a reload.
     let storedUrl = url;
     if (file.size <= 1_500_000) {
       try {
-        storedUrl = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result));
-          reader.onerror = reject;
-          reader.readAsDataURL(file);
+        const apiBase = (typeof window !== 'undefined' && window.__API_BASE__) || '';
+        const res = await fetch(`${apiBase}/api/projects/${projectId}/overlay`, {
+          method: 'POST',
+          headers: { 'Content-Type': file.type || 'video/mp4' },
+          credentials: 'include',
+          body: file,
         });
+        if (res.ok) {
+          const body = await res.json();
+          if (body && body.url) storedUrl = body.url;
+        }
       } catch {
         storedUrl = url;
       }

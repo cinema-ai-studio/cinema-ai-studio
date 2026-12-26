@@ -663,6 +663,27 @@ app.post('/api/dub/synthesize', async (c) => {
   return json(c, { audioUrl: mediaUrl(c, mediaId), lang: tl, bytes: bytes.length });
 });
 
+// Overlay clip upload: the bytes live in media and the timeline only keeps the URL, so a project
+// does not grow into a megabyte of base64 that every page load has to carry.
+app.post('/api/projects/:id/overlay', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return;
+  const project = await get(c.env, 'SELECT * FROM projects WHERE id = ? AND user_id = ?', [c.req.param('id'), user.id]);
+  if (!project) return err(c, 404, 'NOT_FOUND', 'Project not found.');
+  const mime = c.req.header('content-type') || '';
+  if (!/^video\//.test(mime)) return err(c, 400, 'BAD_TYPE', 'Send a video file.');
+  const buf = new Uint8Array(await c.req.arrayBuffer());
+  if (!buf.length) return err(c, 400, 'EMPTY', 'The file was empty.');
+  if (buf.length > 1500000) return err(c, 400, 'TOO_LARGE', 'Keep the overlay clip under 1.5 MB on this free host.');
+  let binary = '';
+  for (let i = 0; i < buf.length; i += 1) binary += String.fromCharCode(buf[i]);
+  const mediaId = newId('med_');
+  await run(c.env, 'INSERT INTO media (id, user_id, kind, mime, b64, created_at) VALUES (?,?,?,?,?,?)', [
+    mediaId, user.id, 'video', mime, btoa(binary), nowIso(),
+  ]);
+  return json(c, { url: mediaUrl(c, mediaId), bytes: buf.length });
+});
+
 app.post('/api/music', async (c) => {
   const user = await requireUser(c);
   if (!user) return;
