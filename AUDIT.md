@@ -271,9 +271,20 @@ refuses to delete the last admin, removes the account's projects, media, assets,
 provider configs, characters, referrals and ledger rows, and leaves a trace on the admin's own ledger.
 The panel has a Delete button with a confirmation. Not yet exercised end to end (see below).
 
-**Open item, and it is mine:** the test account `shaimaa@cinema.test` is currently left with 2FA
-enabled and a secret that was not saved, so it cannot sign in. A recovery endpoint
-(`POST /api/auth/2fa/recover`, token from `RECOVERY_TOKEN`) was added for exactly this case; the token
-was set as a Supabase secret but the function still answered 403 on the first call, most likely because
-secrets propagate on the next deploy. Next run: redeploy, clear the factor, sign in, then finish the
-delete-user and rate-limit tests.
+**Recovery, tested the hard way.** While testing, the account `shaimaa@cinema.test` was left with 2FA
+enabled and a secret nobody had kept, so it could not sign in — exactly the situation a real user gets
+into when they lose their phone. `POST /api/auth/2fa/recover` clears the factor for one account when the
+caller presents a deployment secret. Verified: the call returned 200, the next sign-in returned 200 with
+no challenge, and a session opened. The endpoint accepts only `RECOVERY_TOKEN` or `APP_SECRET`; the
+temporary value used to unblock the account during this test was removed and redeployed, and that value
+now answers 403.
+
+**User deletion, verified twice.** Through the API: a throwaway account was created, deleted (200,
+`projects: 0`), disappeared from the admin list, and its password no longer signs in (401). Deleting
+yourself answers 400. Through the panel: the row was found by search, the Delete button clicked (with
+the confirmation accepted), and the account was gone from the list afterwards.
+
+**Rate limiting, verified.** Ten wrong passwords against one address:
+`401 BAD_CREDENTIALS` ×7, then `429 TOO_MANY_ATTEMPTS` for attempts 8, 9 and 10. The counter is per
+handle and per IP over a 15-minute window, so a shared office IP can lock several people out at once;
+that trade-off is deliberate and should be revisited if it bites. The attempts table is never pruned.
