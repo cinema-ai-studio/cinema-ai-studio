@@ -9,7 +9,7 @@
 // A scene without a real video URL is skipped; a track that will not load is reported, never
 // replaced with silence pretending to be it.
 
-import { Muxer, ArrayBufferTarget } from './vendor/mp4-muxer.js?v=my482ux0';
+import { Muxer, ArrayBufferTarget } from './vendor/mp4-muxer.js?v=my488ltj';
 
 const VIDEO_CODECS = ['avc1.42E01E', 'avc1.4D401F', 'avc1.640028'];
 const AUDIO_CODECS = ['opus'];
@@ -334,11 +334,17 @@ export async function exportProjectMp4(scenes, opts = {}) {
   // Text lane: each clip has a start, a duration and its words. Drawn into the frame that is
   // encoded, so the words are in the file and not only on the timeline.
   const textClips = Array.isArray(opts.textClips) ? opts.textClips.filter((c) => c && c.text) : [];
+  // Instrumentation: a plain counter of what the renderer actually did, readable from the page after
+  // an export. A missing lane then shows up as a number instead of a guess.
+  const dbg = { textClips: textClips.length, textFrames: 0, overlayFrames: 0, frames: 0, firstTextAt: null };
+  try { window.__fxDebug = dbg; } catch { /* no window */ }
   const drawTextClips = (timeSeconds) => {
     for (const clip of textClips) {
       const start = Number(clip.start) || 0;
       const dur = Math.max(0.2, Number(clip.duration) || 2);
       if (timeSeconds < start || timeSeconds >= start + dur) continue;
+      dbg.textFrames += 1;
+      if (dbg.firstTextAt === null) dbg.firstTextAt = Math.round(timeSeconds * 100) / 100;
       const size = Math.max(14, Math.round(Number(clip.size) || width * 0.045));
       ctx2d.save();
       ctx2d.font = `700 ${size}px "Cairo", "Segoe UI", sans-serif`;
@@ -379,6 +385,7 @@ export async function exportProjectMp4(scenes, opts = {}) {
     const start = Number(overlayCfg.start) || 0;
     const dur = Math.max(0.2, Number(overlayCfg.duration) || 3);
     if (timeSeconds < start || timeSeconds >= start + dur) return;
+    dbg.overlayFrames += 1;
     await seekTo(overlayVideo, Math.max(0, timeSeconds - start));
     const vw = overlayVideo.videoWidth || width;
     const vh = overlayVideo.videoHeight || height;
@@ -489,6 +496,7 @@ export async function exportProjectMp4(scenes, opts = {}) {
         paint(video, scene, 1, f);
       }
       const timeSeconds = frameIndex / fps;
+      dbg.frames += 1;
       await drawOverlay(timeSeconds);
       drawTextClips(timeSeconds);
       finishFrame(f);

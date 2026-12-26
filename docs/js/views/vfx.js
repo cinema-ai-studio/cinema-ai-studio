@@ -2,9 +2,9 @@
 // Nothing is uploaded to a server, and nothing here is a preview filter: the effects are baked
 // into the frames that get encoded, and the file she downloads is the processed one.
 
-import { esc } from '../ui.js?v=my482ux0';
-import { getLocale } from '../i18n.js?v=my482ux0';
-import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my482ux0';
+import { esc } from '../ui.js?v=my488ltj';
+import { getLocale } from '../i18n.js?v=my488ltj';
+import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my488ltj';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
