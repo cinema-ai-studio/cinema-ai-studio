@@ -715,6 +715,13 @@ app.post('/api/upload', async (c) => {
 async function pickProvider(c, userId, mode) {
   const rows = await all(c.env, 'SELECT * FROM provider_configs WHERE user_id = ? ORDER BY created_at ASC', [userId]);
   const wanted = mode === 'image2video' ? 'image2video' : 'text2video';
+  // A free provider always wins: connecting a paid one must never move a job onto it silently. The paid
+  // provider runs only when it is the only one connected, or when a caller names it explicitly.
+  rows.sort((a, b) => {
+    const fa = catalogEntry(a.provider)?.needsCard ? 1 : 0;
+    const fb = catalogEntry(b.provider)?.needsCard ? 1 : 0;
+    return fa - fb;
+  });
   for (const row of rows) {
     const entry = catalogEntry(row.provider);
     if (!entry || !entry.capabilities.includes(wanted)) continue;
