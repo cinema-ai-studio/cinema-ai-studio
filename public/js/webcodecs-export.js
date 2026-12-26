@@ -557,9 +557,11 @@ export async function exportProjectMp4(scenes, opts = {}) {
   // musicUrl stays supported so older projects keep exporting.
   const extraTracks = Array.isArray(opts.audio && opts.audio.tracks) ? opts.audio.tracks.filter((t) => t && t.url) : [];
   const wantsMusic = !!(opts.audio && opts.audio.musicUrl);
+  // A cut taken out of a long file keeps that file's own sound, started at the same offset.
+  const sourceAudio = opts.audio && opts.audio.sourceAudio && opts.audio.sourceAudio.url ? opts.audio.sourceAudio : null;
   let audioChunks = [];
 
-  if (voiceScenes.length || wantsMusic || extraTracks.length) {
+  if (voiceScenes.length || wantsMusic || extraTracks.length || sourceAudio) {
     const offline = new OfflineAudioContext(channels, Math.max(1, Math.ceil(totalSeconds * sampleRate)), sampleRate);
     // Master chain: a real compressor and a makeup gain, so the mix leaves at a sane level instead
     // of clipping. This is the "mastering" pass, done on the actual samples.
@@ -632,6 +634,21 @@ export async function exportProjectMp4(scenes, opts = {}) {
         audioReport.tracks += 1;
       } catch {
         audioReport.failed.push(track.url);
+      }
+    }
+    if (sourceAudio) {
+      try {
+        const buffer = await fetchAudioBuffer(offline, sourceAudio.url);
+        const src = offline.createBufferSource();
+        src.buffer = buffer;
+        const gain = offline.createGain();
+        gain.gain.value = Number.isFinite(sourceAudio.volume) ? sourceAudio.volume : 1;
+        src.connect(gain);
+        gain.connect(master);
+        src.start(0, Math.max(0, Number(sourceAudio.offset) || 0), Math.min(totalSeconds, buffer.duration));
+        audioReport.sourceAudio = true;
+      } catch {
+        audioReport.failed.push(sourceAudio.url);
       }
     }
     if (wantsMusic) {

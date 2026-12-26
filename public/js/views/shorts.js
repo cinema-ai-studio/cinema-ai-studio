@@ -256,6 +256,7 @@ export async function renderShorts(ctx) {
             fps: 30,
             bitrate: 2_500_000,
             textClips,
+            audio: { sourceAudio: { url, offset: start, volume: 1 } },
             onProgress: (p) => {
               const pct = p && typeof p.percent === 'number' ? p.percent : 0;
               status.textContent = `${L('بيتصدّر الشورت…', 'Cutting the short…')} ${pct}%`;

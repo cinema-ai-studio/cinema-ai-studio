@@ -3,9 +3,9 @@
 // said. It does not understand the content, and the page says so instead of pretending otherwise.
 // Captions come from text we already have; there is no free Arabic speech-to-text.
 
-import { esc } from '../ui.js?v=my4hfnbv';
-import { getLocale } from '../i18n.js?v=my4hfnbv';
-import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my4hfnbv';
+import { esc } from '../ui.js?v=my4hm3ny';
+import { getLocale } from '../i18n.js?v=my4hm3ny';
+import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my4hm3ny';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
@@ -256,6 +256,7 @@ export async function renderShorts(ctx) {
             fps: 30,
             bitrate: 2_500_000,
             textClips,
+            audio: { sourceAudio: { url, offset: start, volume: 1 } },
             onProgress: (p) => {
               const pct = p && typeof p.percent === 'number' ? p.percent : 0;
               status.textContent = `${L('بيتصدّر الشورت…', 'Cutting the short…')} ${pct}%`;
