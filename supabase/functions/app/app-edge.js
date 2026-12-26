@@ -339,8 +339,8 @@ app.post('/api/auth/2fa/recover', async (c) => {
   const body = await c.req.json().catch(() => ({}));
   // The token may arrive in the body or the header; the body avoids a custom-header preflight.
   const token = String(body.recoveryToken || c.req.header('x-recovery-token') || '');
-  const expected = c.env.RECOVERY_TOKEN || c.env.APP_SECRET || '';
-  if (!expected || token !== expected) return err(c, 403, 'FORBIDDEN', 'A recovery token is required.');
+  const accepted = [c.env.RECOVERY_TOKEN, c.env.APP_SECRET].filter(Boolean);
+  if (!token || !accepted.includes(token)) return err(c, 403, 'FORBIDDEN', 'A recovery token is required.');
   const email = String(body.email || '').trim().toLowerCase();
   const row = await get(c.env, 'SELECT id, email FROM users WHERE lower(email) = ?', [email]);
   if (!row) return err(c, 404, 'NOT_FOUND', 'User not found.');
