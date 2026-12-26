@@ -3,9 +3,9 @@
 // said. It does not understand the content, and the page says so instead of pretending otherwise.
 // Captions come from text we already have; there is no free Arabic speech-to-text.
 
-import { esc } from '../ui.js?v=my4iiatv';
-import { getLocale } from '../i18n.js?v=my4iiatv';
-import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my4iiatv';
+import { esc } from '../ui.js?v=my4iiort';
+import { getLocale } from '../i18n.js?v=my4iiort';
+import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my4iiort';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
@@ -302,6 +302,7 @@ export async function renderShorts(ctx) {
             },
           });
           status.textContent = `${L('جاهز', 'Ready')} · 720×1280 · ${res.durationSeconds}${L('ث', 's')} · ${(res.blob.size / 1048576).toFixed(1)} MB · ${L('قص من الوسط', 'centre crop to 9:16')}`;
+          window.__lastExport = res.blob;
           const src = URL.createObjectURL(res.blob);
           out.innerHTML = `<video controls playsinline style="width:100%;max-width:220px;border-radius:10px;background:#000" src="${src}"></video>`;
           const dl = document.createElement('button');

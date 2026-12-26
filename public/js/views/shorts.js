@@ -302,6 +302,7 @@ export async function renderShorts(ctx) {
             },
           });
           status.textContent = `${L('جاهز', 'Ready')} · 720×1280 · ${res.durationSeconds}${L('ث', 's')} · ${(res.blob.size / 1048576).toFixed(1)} MB · ${L('قص من الوسط', 'centre crop to 9:16')}`;
+          window.__lastExport = res.blob;
           const src = URL.createObjectURL(res.blob);
           out.innerHTML = `<video controls playsinline style="width:100%;max-width:220px;border-radius:10px;background:#000" src="${src}"></video>`;
           const dl = document.createElement('button');
