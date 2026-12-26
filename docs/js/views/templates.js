@@ -1,7 +1,7 @@
-import { api } from '../api.js?v=my4geiab';
-import { t, localized, getLocale } from '../i18n.js?v=my4geiab';
-import { esc, toast } from '../ui.js?v=my4geiab';
-import { navigate } from '../app.js?v=my4geiab';
+import { api } from '../api.js?v=my4gev0l';
+import { t, localized, getLocale } from '../i18n.js?v=my4gev0l';
+import { esc, toast } from '../ui.js?v=my4gev0l';
+import { navigate } from '../app.js?v=my4gev0l';
 
 export async function renderTemplates(ctx) {
   const { view } = ctx;
