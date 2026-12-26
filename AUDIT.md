@@ -163,3 +163,18 @@ scenes (speaker + text), and only falls back to the sample when there is no proj
 
 Note: the disconnect button opens a confirmation modal; the first click alone does nothing, which is
 correct behaviour and was confirmed by completing the modal.
+
+## 12. Studio export button — a dead end, now rewired (verification pending)
+
+Clicking "تصدير" then "ابدأ التصدير" on a project with stills answered: *"The final MP4 is rendered with
+ffmpeg, which this free serverless host cannot run. Nothing was charged."* The primary export button
+pointed at a server renderer that cannot exist on this host, while the browser exporter (the one the
+timeline and the ad studio already use, and which produced every MP4 measured in this audit) was a
+second, smaller button underneath.
+
+Fixed: the primary button now runs the browser exporter, and the exporter accepts stills (a product
+photo becomes a moving shot) as well as video clips.
+
+**Not yet verified:** after the fix, pressing the button on the stills project produced no visible file
+in the page within 60 s and no error toast. The next run has to watch the download and decode the file
+before this row can be marked as passing.
