@@ -15,6 +15,7 @@ import { renderShorts } from './views/shorts.js';
 import { renderAds } from './views/ads.js';
 import { renderAdBuild } from './views/adbuild.js';
 import { renderAdmin } from './views/admin.js';
+import { renderQa } from './views/qa.js';
 
 export const state = {
   me: null,
@@ -77,6 +78,7 @@ const NAV = [
   { id: 'settings', icon: icons.settings, path: '/settings' },
   { id: 'plans', icon: icons.plans, path: '/plans' },
   { id: 'admin', icon: icons.settings, path: '/admin' },
+  { id: 'qa', icon: icons.templates, path: '/qa' },
 ];
 
 function shell(route, contentEl) {
@@ -235,6 +237,7 @@ async function render() {
     else if (route.name === 'ads') await renderAds(ctx);
     else if (route.name === 'adbuild') await renderAdBuild(ctx);
     else if (route.name === 'admin') await renderAdmin(ctx);
+    else if (route.name === 'qa') await renderQa(ctx);
     else if (route.name === 'studio') await renderStudio(ctx);
     else navigate('/dashboard');
   } catch (err) {

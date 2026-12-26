@@ -126,9 +126,27 @@ function referralCodeFor(userId) {
 
 const REFERRAL_REWARD = 30;
 
+// The referral tables are created on first use, so a warm isolate that already built the older schema
+// still gets them instead of failing the request that needs them.
+async function ensureReferralTables(env) {
+  const statements = [
+    "CREATE TABLE IF NOT EXISTS referrals (id TEXT PRIMARY KEY, referrer_id TEXT NOT NULL, referred_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'joined', reward_referrer INTEGER NOT NULL DEFAULT 0, reward_referred INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, rewarded_at TEXT)",
+    "CREATE TABLE IF NOT EXISTS invoices (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, plan_id TEXT NOT NULL, amount_cents INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'usd', status TEXT NOT NULL, provider TEXT, provider_ref TEXT, created_at TEXT NOT NULL)",
+  ];
+  for (const sql of statements) {
+    try {
+      if (env.PG) await env.PG.unsafe(sql);
+      else await env.DB.prepare(sql).run();
+    } catch (e) {
+      console.error('[referral-schema]', e.message);
+    }
+  }
+}
+
 // Both sides are paid once, when the invited account completes its first real paid generation.
 async function settleReferral(env, userId) {
   try {
+    await ensureReferralTables(env);
     const ref = await get(env, "SELECT * FROM referrals WHERE referred_id = ? AND status = 'joined'", [userId]);
     if (!ref) return null;
     const referrer = await get(env, 'SELECT id, credits FROM users WHERE id = ?', [ref.referrer_id]);
@@ -156,6 +174,7 @@ async function settleReferral(env, userId) {
 app.get('/api/referrals', async (c) => {
   const user = await requireUser(c);
   if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
+  await ensureReferralTables(c.env);
   const code = referralCodeFor(user.id);
   const rows = await all(c.env, 'SELECT r.*, u.email FROM referrals r LEFT JOIN users u ON u.id = r.referred_id WHERE r.referrer_id = ? ORDER BY r.created_at DESC', [user.id]).catch(() => []);
   const earned = rows.filter((r) => r.status === 'rewarded').reduce((acc, r) => acc + Number(r.reward_referrer || 0), 0);
@@ -192,16 +211,23 @@ app.post('/api/auth/register', async (c) => {
   // A referral code is only honoured when it points at a real, different account.
   let referral = null;
   const code = String(ref || '').trim().toUpperCase();
+  try {
+    await ensureReferralTables(c.env);
+  } catch { /* the join below reports its own failure */ }
   if (code) {
     // The code is derived from the account id, so the match is computed the same way it was generated.
     const candidates = await all(c.env, 'SELECT id FROM users', []).catch(() => []);
     const match = candidates.find((u) => referralCodeFor(u.id) === code);
     const referrer = match ? { id: match.id } : null;
     if (referrer && referrer.id !== id) {
-      await run(c.env, 'INSERT INTO referrals (id, referrer_id, referred_id, status, created_at) VALUES (?,?,?,?,?)', [
-        newId('ref_'), referrer.id, id, 'joined', nowIso(),
-      ]);
-      referral = { referrer: referrer.id, status: 'joined', rewardWhen: 'first paid generation' };
+      try {
+        await run(c.env, 'INSERT INTO referrals (id, referrer_id, referred_id, status, created_at) VALUES (?,?,?,?,?)', [
+          newId('ref_'), referrer.id, id, 'joined', nowIso(),
+        ]);
+        referral = { referrer: referrer.id, status: 'joined', rewardWhen: 'first paid generation' };
+      } catch (e) {
+        console.error('[referral-join]', e.message);
+      }
     }
   }
   await startSession(c, id);

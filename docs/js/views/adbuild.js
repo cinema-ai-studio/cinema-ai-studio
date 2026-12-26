@@ -4,10 +4,11 @@
 // voiceover comes from the free voice engine and the music from the CC0 library. The file that comes
 // out is the file the browser encoded, not a claim that something rendered.
 
-import { api } from '../api.js?v=my4wn7ni';
-import { esc } from '../ui.js?v=my4wn7ni';
-import { getLocale } from '../i18n.js?v=my4wn7ni';
-import { exportProjectMp4 } from '../webcodecs-export.js?v=my4wn7ni';
+import { api } from '../api.js?v=my4wqk6u';
+import { esc } from '../ui.js?v=my4wqk6u';
+import { getLocale } from '../i18n.js?v=my4wqk6u';
+import { exportProjectMp4 } from '../webcodecs-export.js?v=my4wqk6u';
+import { runQualityChecks } from '../qa.js?v=my4wqk6u';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
@@ -136,6 +137,7 @@ export async function renderAdBuild(ctx) {
     if (failed.length) st.textContent += ` · ${L('فشل', 'failed')}: ${failed.length}`;
   };
 
+  let qaCleared = false;
   view.querySelector('#ad-export').onclick = async () => {
     const statusEl = view.querySelector('#ad-export-status');
     const outEl = view.querySelector('#ad-out');
@@ -173,6 +175,31 @@ export async function renderAdBuild(ctx) {
         : 'none',
     }));
 
+    // The quality gate: the first press runs the checks and shows them, the second press exports.
+    if (!qaCleared) {
+      statusEl.textContent = L('بيفحص قبل التصدير…', 'Checking before export…');
+      try {
+        const report = await runQualityChecks({
+          width: w, height: h, fps: 30, aspect: project.aspect,
+          scenes: scenes.map((s, i) => ({ id: s.id, index: i, videoUrl: s.videoUrl || null, imageUrl: s.imageUrl || null, duration: Number(s.duration) || 3, voiceUrl: s.voiceUrl || null, text: s.text || '', subtitle: s.subtitle || '', status: s.status || 'draft' })),
+          audioTracks: music ? [{ url: music.url }] : [],
+        });
+        const failing = report.checks.filter((c) => c.status === 'fail');
+        const warning = report.checks.filter((c) => c.status === 'warn');
+        outEl.innerHTML = `<div class="card" style="margin-top:10px;border-inline-start:3px solid ${failing.length ? '#ff8f8f' : warning.length ? '#ffcc66' : '#7ee2a8'}">
+          <b>${esc(L('تقرير الفحص', 'Quality report'))}</b>
+          <div class="muted" style="font-size:12px;margin-top:4px">${report.checks.map((c) => `${esc(c.label)}: ${esc(c.status)}`).join(' · ')}</div>
+          ${failing.length ? `<div style="font-size:12px;margin-top:6px">${failing.map((c) => `<div>• ${esc(c.label)} — ${esc((c.issues[0] || {}).detail || '')}</div>`).join('')}</div>` : ''}
+          <div class="muted" style="font-size:11.5px;margin-top:6px">${esc(L('اضغطي «ركّبي الإعلان وصدّريه» تاني للتصدير بالرغم من ده.', 'Press the export button again to export anyway.'))}</div>
+        </div>`;
+        statusEl.textContent = `${L('الفحص خلص', 'Checks done')} · ${report.summary.fail} ${L('مشكلة', 'problems')} · ${report.summary.warn} ${L('تحذير', 'warnings')}`;
+        qaCleared = true;
+        return;
+      } catch (err) {
+        statusEl.textContent = `${L('الفحص فشل', 'The check failed')}: ${err.message || err}`;
+        return;
+      }
+    }
     statusEl.textContent = L('بيتصدّر…', 'Exporting…');
     outEl.innerHTML = '';
     try {
