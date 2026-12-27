@@ -3,9 +3,9 @@
 // said. It does not understand the content, and the page says so instead of pretending otherwise.
 // Captions come from text we already have; there is no free Arabic speech-to-text.
 
-import { esc } from '../ui.js?v=my5zufcp';
-import { getLocale } from '../i18n.js?v=my5zufcp';
-import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my5zufcp';
+import { esc } from '../ui.js?v=my608swu';
+import { getLocale } from '../i18n.js?v=my608swu';
+import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my608swu';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 

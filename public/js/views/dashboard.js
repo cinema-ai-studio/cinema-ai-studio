@@ -424,6 +424,14 @@ async function charactersDialog(projectId = null) {
   let editingId = null;
   const FIELDS = ['age', 'appearance', 'clothing', 'accessories', 'expression', 'movement', 'personality'];
   const wrap = document.createElement('div');
+  // English values read left-to-right inside an Arabic page, and a long description must be visible
+  // whole: every text box wraps and grows with its content instead of clipping it.
+  const autosize = () => {
+    wrap.querySelectorAll('textarea.ch-text').forEach((el) => {
+      el.style.height = 'auto';
+      el.style.height = `${Math.min(320, Math.max(42, el.scrollHeight + 2))}px`;
+    });
+  };
   const fill = (c) => {
     editingId = c ? c.id : null;
     wrap.querySelector('#ch-name').value = c ? c.name : '';
@@ -432,6 +440,7 @@ async function charactersDialog(projectId = null) {
     bound.innerHTML = c
       ? `<b>${esc(localized({ ar: 'بتحرري', en: 'Editing' }))}: ${esc(c.name)}</b> · ${esc(localized({ ar: 'معرّف الشخصية', en: 'Character id' }))}: <code>${esc(c.id)}</code> · ${esc(localized({ ar: 'المشروع', en: 'Project' }))}: <code>${esc(c.projectId || (project ? project.id : '—'))}</code>`
       : `<b>${esc(localized({ ar: 'شخصية جديدة', en: 'New character' }))}</b> · ${esc(localized({ ar: 'الحقول فاضية', en: 'the fields are empty' }))} · ${esc(localized({ ar: 'المشروع', en: 'Project' }))}: <code>${esc(project ? project.id : '—')}</code>`;
+    autosize();
     wrap.querySelectorAll('[data-edit]').forEach((b) => { b.classList.toggle('primary', b.dataset.edit === editingId); });
     const del = wrap.querySelector('#ch-remove-img');
     if (del) del.style.display = 'none';
@@ -462,7 +471,7 @@ async function charactersDialog(projectId = null) {
     ${FIELDS.map((f) => `<div class="field"><label class="label">${esc(localized({
       ar: { age: 'السن', appearance: 'الشكل (بالإنجليزي)', clothing: 'الملابس', accessories: 'إكسسوارات', expression: 'تعبيرات الوجه', movement: 'طريقة الحركة', personality: 'الشخصية' }[f],
       en: { age: 'Age', appearance: 'Appearance (English)', clothing: 'Clothing', accessories: 'Accessories', expression: 'Facial expression', movement: 'Movement style', personality: 'Personality' }[f],
-    }))}</label><input class="input" id="ch-${f}" autocomplete="off" /></div>`).join('')}
+    }))}</label><textarea class="input ch-text" id="ch-${f}" dir="ltr" rows="1" autocomplete="off"></textarea></div>`).join('')}
     <div class="field"><label class="label">${esc(localized({ ar: 'صورة مرجعية (اختياري — بتتغير بس لو اخترتي صورة جديدة)', en: 'Reference still (optional — only replaced when you pick a new one)' }))}</label>
       <input id="ch-file" type="file" accept="image/png,image/jpeg,image/webp" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none" />
       <label for="ch-file" class="btn" id="ch-file-btn" style="width:100%;justify-content:center;cursor:pointer">${esc(localized({ ar: 'اختاري صورة للشخصية', en: 'Choose a still' }))}</label></div>
@@ -520,6 +529,7 @@ async function charactersDialog(projectId = null) {
     };
   });
   wrap.querySelector('#ch-new').onclick = () => { fill(null); wrap.querySelector('#ch-name').focus(); };
+  wrap.querySelectorAll('textarea.ch-text').forEach((el) => { el.oninput = autosize; });
   const fileInput = wrap.querySelector('#ch-file');
   fileInput.onchange = () => {
     const f = fileInput.files?.[0];
