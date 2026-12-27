@@ -63,9 +63,11 @@ export function rerender() {
 }
 
 function parseRoute() {
+  // A query string can ride on the hash (#/animate?image=...), so it is split off before the route.
   const hash = location.hash.replace(/^#/, '') || '/dashboard';
-  const [path, id] = hash.split('/').filter(Boolean);
-  return { name: path || 'dashboard', id: id || null, raw: hash };
+  const [pathPart, queryPart] = hash.split('?');
+  const [path, id] = pathPart.split('/').filter(Boolean);
+  return { name: path || 'dashboard', id: id || null, query: new URLSearchParams(queryPart || ''), raw: hash };
 }
 
 const NAV = [

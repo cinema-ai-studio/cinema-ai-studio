@@ -1,23 +1,23 @@
-import { api, ApiError } from './api.js?v=my52uezp';
-import { setLocale, t, getLocale } from './i18n.js?v=my52uezp';
-import { icons, esc, initials, toast } from './ui.js?v=my52uezp';
-import { renderAuth } from './views/auth.js?v=my52uezp';
-import { renderDashboard } from './views/dashboard.js?v=my52uezp';
-import { renderStudio } from './views/studio.js?v=my52uezp';
-import { renderTemplates } from './views/templates.js?v=my52uezp';
-import { renderSettings } from './views/settings.js?v=my52uezp';
-import { renderPlans } from './views/plans.js?v=my52uezp';
-import { renderVfx } from './views/vfx.js?v=my52uezp';
-import { renderTimeline } from './views/timeline.js?v=my52uezp';
-import { renderDubbing } from './views/dubbing.js?v=my52uezp';
-import { renderSound } from './views/sound.js?v=my52uezp';
-import { renderShorts } from './views/shorts.js?v=my52uezp';
-import { renderAds } from './views/ads.js?v=my52uezp';
-import { renderAdBuild } from './views/adbuild.js?v=my52uezp';
-import { renderAdmin } from './views/admin.js?v=my52uezp';
-import { renderQa } from './views/qa.js?v=my52uezp';
-import { renderAnimate } from './views/animate.js?v=my52uezp';
-import { renderLipsync } from './views/lipsync.js?v=my52uezp';
+import { api, ApiError } from './api.js?v=my5337ne';
+import { setLocale, t, getLocale } from './i18n.js?v=my5337ne';
+import { icons, esc, initials, toast } from './ui.js?v=my5337ne';
+import { renderAuth } from './views/auth.js?v=my5337ne';
+import { renderDashboard } from './views/dashboard.js?v=my5337ne';
+import { renderStudio } from './views/studio.js?v=my5337ne';
+import { renderTemplates } from './views/templates.js?v=my5337ne';
+import { renderSettings } from './views/settings.js?v=my5337ne';
+import { renderPlans } from './views/plans.js?v=my5337ne';
+import { renderVfx } from './views/vfx.js?v=my5337ne';
+import { renderTimeline } from './views/timeline.js?v=my5337ne';
+import { renderDubbing } from './views/dubbing.js?v=my5337ne';
+import { renderSound } from './views/sound.js?v=my5337ne';
+import { renderShorts } from './views/shorts.js?v=my5337ne';
+import { renderAds } from './views/ads.js?v=my5337ne';
+import { renderAdBuild } from './views/adbuild.js?v=my5337ne';
+import { renderAdmin } from './views/admin.js?v=my5337ne';
+import { renderQa } from './views/qa.js?v=my5337ne';
+import { renderAnimate } from './views/animate.js?v=my5337ne';
+import { renderLipsync } from './views/lipsync.js?v=my5337ne';
 
 export const state = {
   me: null,
@@ -63,9 +63,11 @@ export function rerender() {
 }
 
 function parseRoute() {
+  // A query string can ride on the hash (#/animate?image=...), so it is split off before the route.
   const hash = location.hash.replace(/^#/, '') || '/dashboard';
-  const [path, id] = hash.split('/').filter(Boolean);
-  return { name: path || 'dashboard', id: id || null, raw: hash };
+  const [pathPart, queryPart] = hash.split('?');
+  const [path, id] = pathPart.split('/').filter(Boolean);
+  return { name: path || 'dashboard', id: id || null, query: new URLSearchParams(queryPart || ''), raw: hash };
 }
 
 const NAV = [
