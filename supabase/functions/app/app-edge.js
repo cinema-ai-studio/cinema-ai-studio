@@ -623,6 +623,11 @@ app.put('/api/projects/:id', async (c) => {
         transition: s.transition || 'cut', status: s.status || 'draft', videoUrl: s.videoUrl || null,
         videoAssetId: s.videoAssetId || null, voiceUrl: s.voiceUrl || null, voiceAssetId: s.voiceAssetId || null,
         voiceDurationMs: s.voiceDurationMs || null, imageUrl: s.imageUrl || null, imageAssetId: s.imageAssetId || null,
+        // A scene remembers which character it belongs to and how the shot moves. Dropping these on
+        // save silently detached a shot from its character, so they are carried through as given.
+        characterId: s.characterId || null, characterRefUrl: s.characterRefUrl || null,
+        motionPrompt: s.motionPrompt || null, camera: s.camera || null,
+        animation: s.animation || null, mode: s.mode || null,
       }))
     : JSON.parse(row.scenes || '[]');
   await run(c.env, 'UPDATE projects SET title = ?, aspect = ?, scenes = ?, settings = ?, locale = ?, updated_at = ? WHERE id = ?', [
