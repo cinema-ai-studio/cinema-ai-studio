@@ -1,10 +1,10 @@
-import { api } from '../api.js?v=my5337ne';
-import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my5337ne';
-import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my5337ne';
-import { generateInBrowser } from '../browser-gen.js?v=my5337ne';
-import { t, localized } from '../i18n.js?v=my5337ne';
-import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my5337ne';
-import { state, navigate, refreshMe } from '../app.js?v=my5337ne';
+import { api } from '../api.js?v=my53r1j0';
+import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my53r1j0';
+import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my53r1j0';
+import { generateInBrowser } from '../browser-gen.js?v=my53r1j0';
+import { t, localized } from '../i18n.js?v=my53r1j0';
+import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my53r1j0';
+import { state, navigate, refreshMe } from '../app.js?v=my53r1j0';
 
 // Bundled CC0 music. The free serverless host cannot render music (no ffmpeg), so the app ships
 // a small library of public-domain tracks and mixes the chosen one in the browser export.
@@ -965,6 +965,7 @@ export async function renderStudio(ctx) {
           videoUrl: sc.videoUrl || null,
           imageUrl: sc.videoUrl ? null : sc.imageUrl || null,
           duration: sc.duration,
+          subtitle: sc.subtitle || sc.text || '',
           voiceUrl: sc.voiceUrl || null,
           speed: Number(sc.speed) || 1,
           transition: sc.transition || 'cut',
@@ -1014,7 +1015,8 @@ export async function renderStudio(ctx) {
                 shake: Number(document.getElementById('fx-shake')?.value || 0),
               };
               try { window.__studioAudioOpts = JSON.parse(JSON.stringify(audioOpts)); } catch { window.__studioAudioOpts = audioOpts; }
-              result = await exportProjectMp4(scenes, { width: dims.width, height: dims.height, fps: 30, audio: audioOpts, effects, onProgress });
+              const burnSubtitles = !!document.getElementById('burn-subs')?.checked;
+              result = await exportProjectMp4(scenes, { width: dims.width, height: dims.height, fps: 30, audio: audioOpts, effects, burnSubtitles, onProgress });
               try { window.__studioAudioReport = result.audio; } catch { /* diagnostics only */ }
             } catch (err) {
               result = null;

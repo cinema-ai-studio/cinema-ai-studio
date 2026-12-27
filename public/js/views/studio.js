@@ -965,6 +965,7 @@ export async function renderStudio(ctx) {
           videoUrl: sc.videoUrl || null,
           imageUrl: sc.videoUrl ? null : sc.imageUrl || null,
           duration: sc.duration,
+          subtitle: sc.subtitle || sc.text || '',
           voiceUrl: sc.voiceUrl || null,
           speed: Number(sc.speed) || 1,
           transition: sc.transition || 'cut',
@@ -1014,7 +1015,8 @@ export async function renderStudio(ctx) {
                 shake: Number(document.getElementById('fx-shake')?.value || 0),
               };
               try { window.__studioAudioOpts = JSON.parse(JSON.stringify(audioOpts)); } catch { window.__studioAudioOpts = audioOpts; }
-              result = await exportProjectMp4(scenes, { width: dims.width, height: dims.height, fps: 30, audio: audioOpts, effects, onProgress });
+              const burnSubtitles = !!document.getElementById('burn-subs')?.checked;
+              result = await exportProjectMp4(scenes, { width: dims.width, height: dims.height, fps: 30, audio: audioOpts, effects, burnSubtitles, onProgress });
               try { window.__studioAudioReport = result.audio; } catch { /* diagnostics only */ }
             } catch (err) {
               result = null;

@@ -141,6 +141,53 @@ async function fetchAudioBuffer(ctx, url) {
  * Returns { blob, mime, extension, seconds, bytes, audio: { voices, music, failed } }.
  * Throws when WebCodecs cannot do the job, so the caller can fall back honestly.
  */
+// Subtitles are burned into the picture here, in the same pass that encodes it: Arabic is drawn
+// right-to-left with its own font stack, wrapped to the safe width, on a soft plate so it stays
+// readable over bright frames. A scene with no subtitle text simply draws nothing.
+function drawSubtitle(ctx2d, text, width, height) {
+  const clean = String(text || '').trim();
+  if (!clean) return;
+  const rtl = /[\u0600-\u06FF]/.test(clean);
+  const fontSize = Math.round(height * 0.045);
+  const maxWidth = width * 0.86;
+  ctx2d.save();
+  ctx2d.font = `700 ${fontSize}px "Noto Naskh Arabic", "Segoe UI", Tahoma, Arial, sans-serif`;
+  ctx2d.textAlign = 'center';
+  ctx2d.textBaseline = 'middle';
+  ctx2d.direction = rtl ? 'rtl' : 'ltr';
+  const words = clean.split(/\s+/);
+  const lines = [];
+  let line = '';
+  for (const w of words) {
+    const test = line ? `${line} ${w}` : w;
+    if (ctx2d.measureText(test).width > maxWidth && line) {
+      lines.push(line);
+      line = w;
+    } else {
+      line = test;
+    }
+  }
+  if (line) lines.push(line);
+  const shown = lines.slice(-3);
+  const lineHeight = fontSize * 1.35;
+  const bottom = height - Math.round(height * 0.06);
+  shown.forEach((ln, idx) => {
+    const y = bottom - (shown.length - 1 - idx) * lineHeight;
+    const w = ctx2d.measureText(ln).width;
+    ctx2d.fillStyle = 'rgba(0,0,0,0.55)';
+    const padX = fontSize * 0.45;
+    const padY = fontSize * 0.28;
+    const x = (width - w) / 2 - padX;
+    ctx2d.fillRect(x, y - lineHeight / 2 + (lineHeight - fontSize) / 2 - padY / 2, w + padX * 2, fontSize + padY);
+    ctx2d.fillStyle = '#ffffff';
+    ctx2d.strokeStyle = 'rgba(0,0,0,0.85)';
+    ctx2d.lineWidth = Math.max(2, fontSize * 0.08);
+    ctx2d.strokeText(ln, width / 2, y);
+    ctx2d.fillText(ln, width / 2, y);
+  });
+  ctx2d.restore();
+}
+
 export async function exportProjectMp4(scenes, opts = {}) {
   const width = opts.width || 1280;
   const height = opts.height || 720;
@@ -554,6 +601,7 @@ export async function exportProjectMp4(scenes, opts = {}) {
       dbg.frames += 1;
       await drawOverlay(timeSeconds);
       drawTextClips(timeSeconds);
+      if (opts.burnSubtitles) drawSubtitle(ctx2d, scene.subtitle, width, height);
       finishFrame(f);
       if (motionBlur && prevFrameCtx) {
         ctx2d.save();
