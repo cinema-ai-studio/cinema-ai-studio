@@ -1,7 +1,7 @@
-import { api } from '../api.js?v=my64tjfr';
-import { t, localized } from '../i18n.js?v=my64tjfr';
-import { esc, icons, fmtDate, toast, modal } from '../ui.js?v=my64tjfr';
-import { createProjectDialog, state, navigate } from '../app.js?v=my64tjfr';
+import { api } from '../api.js?v=my65vo6l';
+import { t, localized } from '../i18n.js?v=my65vo6l';
+import { esc, icons, fmtDate, toast, modal } from '../ui.js?v=my65vo6l';
+import { createProjectDialog, state, navigate } from '../app.js?v=my65vo6l';
 
 export async function renderDashboard(ctx) {
   const { view } = ctx;
@@ -457,6 +457,7 @@ async function charactersDialog(projectId = null) {
           <div style="flex:1;min-width:0">
             <b>${esc(c.name)}</b>
             <div class="card-sub" style="margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.block || '')}</div>
+            ${c.filmRefUrl ? `<div class="muted" style="font-size:11.5px">${esc(localized({ ar: 'المرجع المعتمد للفيلم', en: 'Approved film reference' }))}: <code>${esc(String(c.filmRefUrl).split('/media/').pop())}</code> · ${esc(localized({ ar: 'الهوية', en: 'identity' }))}: <code>${esc(String(c.refUrl || '').split('/media/').pop())}</code></div>` : ''}
           </div>
           <button class="btn sm" data-edit="${esc(c.id)}">${esc(localized({ ar: 'تحرير', en: 'Edit' }))}</button>
           ${c.refUrl ? `<a class="btn sm" href="#/animate?image=${encodeURIComponent(c.refUrl)}">${esc(localized({ ar: 'حرّك الصورة دي', en: 'Animate this still' }))}</a>` : ''}

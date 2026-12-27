@@ -5,10 +5,10 @@
 // background, and camera movement. Hair and clothes move as part of the motion but are not controlled
 // on their own, and lip sync needs a paid provider, so that row is labelled and locked instead of faked.
 
-import { api } from '../api.js?v=my64tjfr';
-import { generateInBrowser } from '../browser-gen.js?v=my64tjfr';
-import { esc } from '../ui.js?v=my64tjfr';
-import { getLocale } from '../i18n.js?v=my64tjfr';
+import { api } from '../api.js?v=my65vo6l';
+import { generateInBrowser } from '../browser-gen.js?v=my65vo6l';
+import { esc } from '../ui.js?v=my65vo6l';
+import { getLocale } from '../i18n.js?v=my65vo6l';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
@@ -181,6 +181,8 @@ export async function renderAnimate(ctx) {
   const logEl = view.querySelector('#an-log');
   let project = null;
   const charNames = new Map();
+  const charFilmRef = new Map();
+  const filmRefOf = (id) => charFilmRef.get(id) || null;
   const pollers = new Map();
 
   const log = (msg) => { logEl.textContent = msg; };
@@ -214,7 +216,7 @@ export async function renderAnimate(ctx) {
     if (!charNames.size) {
       try {
         const list = await api.get('/api/characters');
-        (list.characters || []).forEach((c) => charNames.set(c.id, c.name));
+        (list.characters || []).forEach((c) => { charNames.set(c.id, c.name); if (c.filmRefUrl) charFilmRef.set(c.id, c.filmRefUrl); });
       } catch { /* the card still works without the name */ }
     }
     draw();
@@ -268,7 +270,7 @@ export async function renderAnimate(ctx) {
               <b>${esc(L('مشهد', 'Scene'))} ${i + 1}</b>
               <span data-chip>${chip(status, progress)}</span>
             </div>
-            ${s.characterId ? `<div class="muted" style="font-size:11.5px;margin-bottom:6px">${esc(L('الشخصية', 'Character'))}: ${esc(charNames.get(s.characterId) || s.characterId)}${s.characterRefUrl ? ` · ${esc(L('مرجعها', 'reference'))}: ${esc(String(s.characterRefUrl).split('/media/').pop())}` : ''}</div>` : ''}
+            ${s.characterId ? `<div class="muted" style="font-size:11.5px;margin-bottom:6px">${esc(L('الشخصية', 'Character'))}: ${esc(charNames.get(s.characterId) || s.characterId)}${(s.filmRefUrl || filmRefOf(s.characterId)) ? ` · ${esc(L('المرجع المعتمد للفيلم', 'Approved film reference'))}: ${esc(String(s.filmRefUrl || filmRefOf(s.characterId)).split('/media/').pop())}` : ''}${s.characterRefUrl ? ` · ${esc(L('الهوية', 'identity'))}: ${esc(String(s.characterRefUrl).split('/media/').pop())}` : ''}</div>` : ''}
             ${s.videoUrl && status === 'completed' ? `<div class="muted" style="font-size:11.5px;margin-bottom:6px;line-height:1.7">
               ${esc(L('المحرك', 'Engine'))}: <b>${esc(s.videoProvider === 'agnes_video' ? 'Agnes AI' : (ENGINE_LABEL[s.videoProvider] || s.videoProvider || '—'))}</b>
               ${s.generatedAt ? ` · ${esc(L('تاريخ', 'Date'))}: ${esc(new Date(s.generatedAt).toLocaleString(getLocale() === 'ar' ? 'ar-EG' : 'en-GB', { dateStyle: 'short', timeStyle: 'short' }))}` : ''}

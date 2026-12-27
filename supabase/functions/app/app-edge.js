@@ -625,7 +625,7 @@ app.put('/api/projects/:id', async (c) => {
         voiceDurationMs: s.voiceDurationMs || null, imageUrl: s.imageUrl || null, imageAssetId: s.imageAssetId || null,
         // A scene remembers which character it belongs to and how the shot moves. Dropping these on
         // save silently detached a shot from its character, so they are carried through as given.
-        characterId: s.characterId || null, characterRefUrl: s.characterRefUrl || null,
+        characterId: s.characterId || null, characterRefUrl: s.characterRefUrl || null, filmRefUrl: s.filmRefUrl || null,
         motionPrompt: s.motionPrompt || null, camera: s.camera || null,
         animation: s.animation || null, mode: s.mode || null,
       }))
@@ -1488,6 +1488,8 @@ app.get('/api/characters', async (c) => {
       movement: (JSON.parse(r.profile || '{}').movement) || '',
       personality: (JSON.parse(r.profile || '{}').personality) || '',
       projectId: (JSON.parse(r.profile || '{}').projectId) || null,
+      filmRefUrl: (JSON.parse(r.profile || '{}').filmRefUrl) || null,
+      filmRefAssetId: (JSON.parse(r.profile || '{}').filmRefAssetId) || null,
       block: (() => { const p = JSON.parse(r.profile || '{}'); return p.blockEn || null; })(),
       blockAr: (() => { const p = JSON.parse(r.profile || '{}'); return p.blockEn ? null : characterBlock(p); })(),
       needsTranslation: (() => { const p = JSON.parse(r.profile || '{}'); return !p.blockEn && /[\u0600-\u06FF]/.test(characterBlock(p)); })(),
@@ -1513,6 +1515,10 @@ app.post('/api/characters', async (c) => {
   }
   const profile = {
     projectId: boundProject,
+    // The identity still (ref_url) and the still approved for the film are two different things:
+    // the film one wins in scenes, the identity one stays on the record.
+    filmRefUrl: String(body.filmRefUrl || '') || null,
+    filmRefAssetId: String(body.filmRefAssetId || '') || null,
     name: name.slice(0, 60),
     age: String(body.age || '').slice(0, 40),
     // Clothing carries the whole garment description (a khimar is not a two-word item), so the
@@ -1597,6 +1603,8 @@ app.put('/api/characters/:id', async (c) => {
       next.projectId = null;
     }
   }
+  if (body.filmRefUrl !== undefined) next.filmRefUrl = String(body.filmRefUrl || '') || null;
+  if (body.filmRefAssetId !== undefined) next.filmRefAssetId = String(body.filmRefAssetId || '') || null;
   const given = String(body.blockEn || '').trim();
   if (given) next.blockEn = given.slice(0, 900);
   // A name that changed keeps its English block in step, or the prompt would still call the old name.
