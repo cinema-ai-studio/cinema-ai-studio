@@ -236,7 +236,7 @@ export async function renderAnimate(ctx) {
               <b>${esc(L('مشهد', 'Scene'))} ${i + 1}</b>
               <span data-chip>${chip(status, progress)}</span>
             </div>
-            ${s.videoUrl ? `<div class="muted" style="font-size:11.5px;margin-bottom:6px;line-height:1.7">
+            ${s.videoUrl && status === 'completed' ? `<div class="muted" style="font-size:11.5px;margin-bottom:6px;line-height:1.7">
               ${esc(L('المحرك', 'Engine'))}: <b>${esc(s.videoProvider === 'agnes_video' ? 'Agnes AI' : (ENGINE_LABEL[s.videoProvider] || s.videoProvider || '—'))}</b>
               ${s.generatedAt ? ` · ${esc(L('تاريخ', 'Date'))}: ${esc(new Date(s.generatedAt).toLocaleString(getLocale() === 'ar' ? 'ar-EG' : 'en-GB', { dateStyle: 'short', timeStyle: 'short' }))}` : ''}
               <br />${esc(L('الملف محفوظ في تخزين دائم ومربوط بالمشهد', 'The file is stored permanently and linked to this scene'))}

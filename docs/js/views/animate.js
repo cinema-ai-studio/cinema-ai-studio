@@ -5,10 +5,10 @@
 // background, and camera movement. Hair and clothes move as part of the motion but are not controlled
 // on their own, and lip sync needs a paid provider, so that row is labelled and locked instead of faked.
 
-import { api } from '../api.js?v=my5w5qxr';
-import { generateInBrowser } from '../browser-gen.js?v=my5w5qxr';
-import { esc } from '../ui.js?v=my5w5qxr';
-import { getLocale } from '../i18n.js?v=my5w5qxr';
+import { api } from '../api.js?v=my5w8jpz';
+import { generateInBrowser } from '../browser-gen.js?v=my5w8jpz';
+import { esc } from '../ui.js?v=my5w8jpz';
+import { getLocale } from '../i18n.js?v=my5w8jpz';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
@@ -236,7 +236,7 @@ export async function renderAnimate(ctx) {
               <b>${esc(L('مشهد', 'Scene'))} ${i + 1}</b>
               <span data-chip>${chip(status, progress)}</span>
             </div>
-            ${s.videoUrl ? `<div class="muted" style="font-size:11.5px;margin-bottom:6px;line-height:1.7">
+            ${s.videoUrl && status === 'completed' ? `<div class="muted" style="font-size:11.5px;margin-bottom:6px;line-height:1.7">
               ${esc(L('المحرك', 'Engine'))}: <b>${esc(s.videoProvider === 'agnes_video' ? 'Agnes AI' : (ENGINE_LABEL[s.videoProvider] || s.videoProvider || '—'))}</b>
               ${s.generatedAt ? ` · ${esc(L('تاريخ', 'Date'))}: ${esc(new Date(s.generatedAt).toLocaleString(getLocale() === 'ar' ? 'ar-EG' : 'en-GB', { dateStyle: 'short', timeStyle: 'short' }))}` : ''}
               <br />${esc(L('الملف محفوظ في تخزين دائم ومربوط بالمشهد', 'The file is stored permanently and linked to this scene'))}
