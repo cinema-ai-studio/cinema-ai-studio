@@ -5,10 +5,10 @@
 // background, and camera movement. Hair and clothes move as part of the motion but are not controlled
 // on their own, and lip sync needs a paid provider, so that row is labelled and locked instead of faked.
 
-import { api } from '../api.js?v=my664afc';
-import { generateInBrowser } from '../browser-gen.js?v=my664afc';
-import { esc } from '../ui.js?v=my664afc';
-import { getLocale } from '../i18n.js?v=my664afc';
+import { api } from '../api.js?v=my667m2k';
+import { generateInBrowser } from '../browser-gen.js?v=my667m2k';
+import { esc } from '../ui.js?v=my667m2k';
+import { getLocale } from '../i18n.js?v=my667m2k';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
