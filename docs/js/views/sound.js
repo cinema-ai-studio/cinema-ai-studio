@@ -2,10 +2,10 @@
 // scene says and how long it is, with volume, fades, ducking under dialogue and a mastering pass.
 // There is no free engine that writes original music, so nothing here pretends to.
 
-import { api } from '../api.js?v=my65x2mz';
-import { esc } from '../ui.js?v=my65x2mz';
-import { getLocale } from '../i18n.js?v=my65x2mz';
-import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my65x2mz';
+import { api } from '../api.js?v=my66075t';
+import { esc } from '../ui.js?v=my66075t';
+import { getLocale } from '../i18n.js?v=my66075t';
+import { exportProjectMp4, downloadBlob, webcodecsSupported } from '../webcodecs-export.js?v=my66075t';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 

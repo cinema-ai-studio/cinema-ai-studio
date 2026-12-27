@@ -1607,8 +1607,9 @@ app.put('/api/characters/:id', async (c) => {
   if (body.filmRefAssetId !== undefined) next.filmRefAssetId = String(body.filmRefAssetId || '') || null;
   const given = String(body.blockEn || '').trim();
   if (given) next.blockEn = given.slice(0, 900);
-  // A name that changed keeps its English block in step, or the prompt would still call the old name.
-  if (given || !next.blockEn) {
+  // Only a character with no English block of its own gets translated: a block handed over by the
+  // caller is the authoritative wording, and re-translating it renames the character ("حياة" -> "Laila").
+  if (!given && !next.blockEn) {
     const translated = await translateCharacterBlock(characterBlock(next));
     if (translated) next.blockEn = translated;
   }
