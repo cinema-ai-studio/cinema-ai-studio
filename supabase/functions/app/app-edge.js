@@ -1371,15 +1371,24 @@ app.get('/api/animate/:taskId', async (c) => {
   const status = job.status === 'succeeded' ? 'completed'
     : job.status === 'running' ? 'running'
       : job.status === 'queued' ? 'queued'
-        : job.status === 'canceled' ? 'canceled' : 'failed';
+        : job.status === 'waiting' ? 'busy'
+          : job.status === 'canceled' ? 'canceled' : 'failed';
   let retryInSeconds = null;
   try {
     const retryAt = JSON.parse(job.request || '{}').retryAt;
     if (retryAt) retryInSeconds = Math.max(0, Math.round((Date.parse(retryAt) - Date.now()) / 1000));
   } catch { retryInSeconds = null; }
+  let attempts = 0;
+  let attemptLog = [];
+  try {
+    const req = JSON.parse(job.request || '{}');
+    attempts = req.attempts || 0;
+    attemptLog = req.attemptLog || [];
+  } catch { /* a job without a readable request simply has no log */ }
   return json(c, {
     status, progress: job.progress || 0, url: status === 'completed' ? ((scene && scene.videoUrl) || null) : null,
     sceneId: job.scene_id, error: job.error || null, errorCode: job.error_code || null, retryInSeconds,
+    attempts, attemptLog, lastAttemptAt: attemptLog.length ? attemptLog[attemptLog.length - 1].at : null,
   });
 });
 
@@ -1481,7 +1490,8 @@ app.post('/api/projects/:id/scenes/:sceneId/attach', async (c) => {
     mediaId, user.id, 'video', 'video/mp4', b64, nowIso(),
   ]);
   const url = mediaUrl(c, mediaId);
-  scenes[idx] = { ...scenes[idx], videoUrl: url, videoAssetId: mediaId, videoProvider: 'browser-hf-space', status: 'ready', generatedAt: nowIso() };
+  const engineLabel = engineId || 'browser-hf-space';
+  scenes[idx] = { ...scenes[idx], videoUrl: url, videoAssetId: mediaId, videoProvider: engineLabel, status: 'ready', generatedAt: nowIso() };
   await run(c.env, 'UPDATE projects SET scenes = ?, updated_at = ? WHERE id = ?', [JSON.stringify(scenes), nowIso(), project.id]);
   await run(c.env, 'UPDATE users SET credits = credits - ? WHERE id = ?', [cost, user.id]);
   await run(c.env, 'INSERT INTO credit_ledger (id, user_id, delta, reason, job_id, created_at) VALUES (?,?,?,?,?,?)', [
@@ -1489,9 +1499,55 @@ app.post('/api/projects/:id/scenes/:sceneId/attach', async (c) => {
   ]);
   await settleReferral(c.env, user.id);
   await run(c.env, 'INSERT INTO assets (id, user_id, project_id, scene_id, kind, path, url, meta, created_at) VALUES (?,?,?,?,?,?,?,?,?)', [
-    newId('ast_'), user.id, project.id, scenes[idx].id, 'video', null, url, JSON.stringify({ provider: 'browser-hf-space', bytes }), nowIso(),
+    newId('ast_'), user.id, project.id, scenes[idx].id, 'video', null, url, JSON.stringify({ provider: engineLabel, bytes }), nowIso(),
   ]);
   return json(c, { scene: { id: scenes[idx].id, videoUrl: url }, credits: user.credits - cost });
+});
+
+// ---------------------------------------------------------------- engine settings
+
+// The fallback engine is a user choice, off by default: it never runs unless the user turned it on
+// and the primary engine is busy. The minutes shown are what the Space reports, or "unknown" - never
+// a number we made up.
+async function ensureUserSettings(env) {
+  const ddl = 'CREATE TABLE IF NOT EXISTS user_settings (user_id TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (user_id, key))';
+  try {
+    if (env.PG) await env.PG.unsafe(ddl);
+    else await env.DB.prepare(ddl).run();
+  } catch (e) {
+    console.error('[user-settings-ddl]', e.message);
+  }
+}
+
+async function getSetting(env, userId, key, fallback = null) {
+  await ensureUserSettings(env);
+  const row = await get(env, 'SELECT value FROM user_settings WHERE user_id = ? AND key = ?', [userId, key]).catch(() => null);
+  return row ? row.value : fallback;
+}
+
+async function setSetting(env, userId, key, value) {
+  await ensureUserSettings(env);
+  const existing = await get(env, 'SELECT user_id FROM user_settings WHERE user_id = ? AND key = ?', [userId, key]).catch(() => null);
+  if (existing) await run(env, 'UPDATE user_settings SET value = ? WHERE user_id = ? AND key = ?', [String(value), userId, key]);
+  else await run(env, 'INSERT INTO user_settings (user_id, key, value) VALUES (?,?,?)', [userId, key, String(value)]);
+}
+
+app.get('/api/settings/engines', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
+  const fallback = (await getSetting(c.env, user.id, 'fallbackEngine', 'off')) === 'on';
+  return json(c, {
+    primary: 'agnes_video',
+    fallback: { id: 'hf_space', enabled: fallback, minutesToday: null, minutesKnown: false },
+  });
+});
+
+app.post('/api/settings/engines', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
+  const body = await c.req.json().catch(() => ({}));
+  await setSetting(c.env, user.id, 'fallbackEngine', body.fallbackEnabled ? 'on' : 'off');
+  return json(c, { fallback: { id: 'hf_space', enabled: !!body.fallbackEnabled, minutesToday: null, minutesKnown: false } });
 });
 
 // ---------------------------------------------------------------- misc
@@ -2037,6 +2093,30 @@ async function refund(env, job, reason) {
   ]);
 }
 
+// How many times a busy provider is retried before the job parks itself. The queue can stay closed for
+// hours; retrying past this only adds pressure without changing the answer.
+const MAX_ATTEMPTS = 12;
+
+// Every attempt is written on the scene, so the page can show when it last tried and what came back.
+async function noteAttempt(env, job, entry) {
+  try {
+    const project = await get(env, 'SELECT * FROM projects WHERE id = ?', [job.project_id]);
+    if (!project) return;
+    const scenes = JSON.parse(project.scenes || '[]');
+    const idx = scenes.findIndex((s) => s.id === job.scene_id);
+    if (idx === -1) return;
+    const anim = scenes[idx].animation || {};
+    const attemptLog = [...(anim.attemptLog || []), entry].slice(-10);
+    scenes[idx] = {
+      ...scenes[idx],
+      animation: { ...anim, status: entry.attempts > MAX_ATTEMPTS ? 'busy' : 'queued', attempts: entry.attempts, lastAttemptAt: entry.at, lastError: entry.message, attemptLog },
+    };
+    await run(env, 'UPDATE projects SET scenes = ?, updated_at = ? WHERE id = ?', [JSON.stringify(scenes), nowIso(), project.id]);
+  } catch (e) {
+    console.error('[noteAttempt]', e.message);
+  }
+}
+
 async function tick(env) {
   try {
     // One Agnes clip at a time: the free tier rejects a second concurrent submit with 429. The rest of
@@ -2082,16 +2162,27 @@ async function tick(env) {
         });
       } catch (e) {
         if (e.code === 'PROVIDER_QUEUE_FULL' || e.code === 'PROVIDER_RATE_LIMITED') {
-          // A full queue is a shared, hours-long condition: hammering it every 25 seconds only adds
-          // pressure and gets the free account throttled. Back off exponentially and stop at 15 minutes.
-          const tries = (JSON.parse(job.request || '{}').attempts || 0);
-          const base = Number((e.detail && e.detail.retryAfter) || 0);
-          const wait = tries < 3 ? Math.max(base, 150) : tries < 8 ? 600 : 900;
+          // A busy provider is not a failure: it is a wait with a ceiling. Three quick tries, then
+          // every 10-15 minutes, and after MAX_ATTEMPTS the job parks itself in `waiting` until the
+          // user asks again or the next quiet window - it never retries forever.
           const req0 = JSON.parse(job.request || '{}');
+          const attempts = (req0.attempts || 0) + 1;
+          const base = Number((e.detail && e.detail.retryAfter) || 0);
+          const wait = attempts <= 3 ? Math.max(base, 150) : 900;
+          const log = [...(req0.attemptLog || []), { at: nowIso(), code: e.code, message: String(e.message || '').slice(0, 160) }].slice(-10);
+          await noteAttempt(env, job, { at: nowIso(), code: e.code, message: String(e.message || '').slice(0, 160), attempts });
+          if (attempts > MAX_ATTEMPTS) {
+            await finish(env, job, {
+              status: 'waiting', progress: 1, error_code: 'PROVIDER_BUSY',
+              error: `The provider stayed busy for ${attempts - 1} tries. It will not retry on its own; ask again or wait for the quiet window.`,
+              request: JSON.stringify({ ...req0, attempts, retryAt: null, attemptLog: log }),
+            });
+            continue;
+          }
           await finish(env, job, {
             status: 'queued', progress: 1, error_code: e.code,
-            error: `${e.message} Retrying in ${wait}s.`,
-            request: JSON.stringify({ ...req0, retryAt: new Date(Date.now() + wait * 1000).toISOString(), attempts: (req0.attempts || 0) + 1 }),
+            error: `${e.message} Retrying in ${wait}s (attempt ${attempts} of ${MAX_ATTEMPTS}).`,
+            request: JSON.stringify({ ...req0, retryAt: new Date(Date.now() + wait * 1000).toISOString(), attempts, attemptLog: log }),
           });
           continue;
         }

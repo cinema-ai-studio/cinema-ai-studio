@@ -5,9 +5,10 @@
 // background, and camera movement. Hair and clothes move as part of the motion but are not controlled
 // on their own, and lip sync needs a paid provider, so that row is labelled and locked instead of faked.
 
-import { api } from '../api.js?v=my5idqbs';
-import { esc } from '../ui.js?v=my5idqbs';
-import { getLocale } from '../i18n.js?v=my5idqbs';
+import { api } from '../api.js?v=my5p6qmi';
+import { generateInBrowser } from '../browser-gen.js?v=my5p6qmi';
+import { esc } from '../ui.js?v=my5p6qmi';
+import { getLocale } from '../i18n.js?v=my5p6qmi';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
@@ -27,6 +28,8 @@ const STATUS = {
   queued: { ar: 'في الطابور', en: 'Queued', color: '#ffcc66' },
   running: { ar: 'بيتولّد', en: 'Generating', color: '#7fb8ff' },
   ready: { ar: 'جاهز', en: 'Ready', color: '#7ee2a8' },
+  // A busy provider is not a failure: neutral colour, its own words, and no error icon.
+  busy: { ar: 'المزوّد مشغول — إعادة المحاولة لاحقًا', en: 'Provider busy — retry later', color: '#9aa4b2' },
   failed: { ar: 'فشل', en: 'Failed', color: '#ff8f8f' },
 };
 
@@ -41,6 +44,9 @@ export async function renderAnimate(ctx) {
   const { view, route } = ctx;
   const [projectsData, provData] = await Promise.all([api.get('/api/projects'), api.get('/api/animate/providers')]);
   const providers = provData.providers || [];
+  let engines = { fallback: { enabled: false, minutesKnown: false, minutesToday: null } };
+  try { engines = await api.get('/api/settings/engines'); } catch { /* settings are optional here */ }
+  const ENGINE_LABEL = { agnes_video: 'Agnes AI', hf_space: 'Hugging Face (احتياطي)', 'browser-hf-space': 'Hugging Face (احتياطي)' };
   const projects = projectsData.projects || [];
   const wanted = route.id || new URLSearchParams((location.hash.split('?')[1] || '')).get('project');
   let projectId = wanted || projects[0]?.id || null;
@@ -116,6 +122,21 @@ export async function renderAnimate(ctx) {
       <div id="an-single-out"></div>
     </div>
 
+    <div class="card" style="margin-bottom:14px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+        <div>
+          <b>${esc(L('المحرك الاحتياطي المجاني', 'Free fallback engine'))}</b>
+          <div class="muted" style="font-size:12px;margin-top:2px">${esc(L('Agnes هو الأساسي دايمًا. الاحتياطي بيشتغل بس لو فعّلتيه وAgnes كان مشغول — ومش بيبدّل من غير ما يبان على المشهد.',
+            'Agnes is always primary. The fallback runs only if you turn it on and Agnes is busy, and it never switches without saying so on the scene.'))}</div>
+          <div class="muted" style="font-size:11.5px;margin-top:2px">${esc(L(`دقائق متاحة النهاردة: ${engines.fallback.minutesKnown ? engines.fallback.minutesToday : 'غير معروف'}`, `Minutes available today: ${engines.fallback.minutesKnown ? engines.fallback.minutesToday : 'unknown'}`))}</div>
+        </div>
+        <label style="display:flex;gap:8px;align-items:center;font-size:13px">
+          <input type="checkbox" id="an-fallback" ${engines.fallback.enabled ? 'checked' : ''} />
+          ${esc(L('مفعّل', 'Enabled'))}
+        </label>
+      </div>
+    </div>
+
     <div id="an-scenes"></div>
     <div id="an-log" class="muted" style="margin-top:10px;font-size:12px"></div>
   `;
@@ -155,13 +176,19 @@ export async function renderAnimate(ctx) {
       <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px">
         ${scenes.map((s, i) => {
           const img = sceneImage(s);
-          const status = s.videoUrl ? 'ready' : (s.animation?.status === 'queued' ? 'queued' : s.animation?.status === 'running' ? 'running' : s.status === 'failed' ? 'failed' : 'draft');
+          const animStatus = s.animation?.status;
+          const status = s.videoUrl ? 'ready'
+            : animStatus === 'busy' ? 'busy'
+              : animStatus === 'queued' ? 'queued'
+                : animStatus === 'running' ? 'running'
+                  : s.status === 'failed' ? 'failed' : 'draft';
           const progress = s.animation?.progress || 0;
           return `<div class="card" data-scene="${esc(s.id)}" style="margin:0">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
               <b>${esc(L('مشهد', 'Scene'))} ${i + 1}</b>
               <span data-chip>${chip(status, progress)}</span>
             </div>
+            ${s.videoUrl ? `<div class="muted" style="font-size:11.5px;margin-bottom:6px">${esc(L('المحرك', 'Engine'))}: <b>${esc(s.videoProvider === 'agnes_video' ? 'Agnes AI' : (ENGINE_LABEL[s.videoProvider] || s.videoProvider || '—'))}</b></div>` : ''}
             <div style="aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center;margin-bottom:8px" data-media>
               ${s.videoUrl
                 ? `<video src="${esc(s.videoUrl)}" controls playsinline preload="metadata" style="width:100%;height:100%;object-fit:cover"></video>`
@@ -196,8 +223,18 @@ export async function renderAnimate(ctx) {
             <div style="display:flex;gap:8px;flex-wrap:wrap">
               <button class="btn primary" data-go>${s.videoUrl ? esc(L('حرّك تاني', 'Animate again')) : esc(L('حرّك المشهد', 'Animate this scene'))}</button>
               ${s.videoUrl ? `<a class="btn" href="#/studio/${esc(project.id)}?tab=export">${esc(L('استخدم في الفيلم', 'Use in film'))}</a>` : ''}
+              ${(!s.videoUrl && status === 'busy' && engines.fallback.enabled) ? `<button class="btn" data-fallback>${esc(L('جرّب بالمحرك الاحتياطي', 'Try the fallback engine'))}</button>` : ''}
             </div>
             <div data-msg class="muted" style="font-size:12px;margin-top:6px"></div>
+            ${(s.animation?.attemptLog || []).length ? `<details style="margin-top:6px">
+              <summary class="muted" style="font-size:11.5px;cursor:pointer">${esc(L(`سجل المحاولات (${s.animation.attempts || s.animation.attemptLog.length})`, `Attempt log (${s.animation.attempts || s.animation.attemptLog.length})`))}</summary>
+              <div style="font-size:11.5px;margin-top:4px;max-height:130px;overflow:auto">
+                ${s.animation.attemptLog.slice().reverse().map((a) => `<div style="padding:2px 0;border-bottom:1px solid rgba(255,255,255,.06)">
+                  <span style="color:var(--muted-2)">${esc(new Date(a.at).toLocaleTimeString(getLocale() === 'ar' ? 'ar-EG' : 'en-GB', { hour: '2-digit', minute: '2-digit' }))}</span>
+                  · <span>${esc(a.message || a.code || '')}</span>
+                </div>`).join('')}
+              </div>
+            </details>` : ''}
           </div>`;
         }).join('')}
       </div>`;
@@ -205,6 +242,8 @@ export async function renderAnimate(ctx) {
     scenes.forEach((s) => {
       const card = scenesEl.querySelector(`[data-scene="${s.id}"]`);
       if (!card) return;
+      const fbBtn = card.querySelector('[data-fallback]');
+      if (fbBtn) fbBtn.onclick = () => runFallback(s, card);
       const range = card.querySelector('[data-seconds]');
       const label = card.querySelector('[data-seconds-label]');
       range.oninput = () => { label.textContent = `${range.value}s`; };
@@ -253,6 +292,16 @@ export async function renderAnimate(ctx) {
       if (card) {
         const msg = card.querySelector('[data-msg]');
         card.querySelector('[data-chip]').innerHTML = chip(res.status === 'completed' ? 'ready' : res.status, res.progress);
+        if (res.status === 'busy') {
+          msg.textContent = L(
+            `المزوّد مشغول — إعادة المحاولة لاحقًا (آخر محاولة ${res.lastAttemptAt ? new Date(res.lastAttemptAt).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) : '—'})`,
+            `Provider busy — retry later (last attempt ${res.lastAttemptAt ? new Date(res.lastAttemptAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '—'})`);
+          const go2 = card.querySelector('[data-go]');
+          if (go2) go2.disabled = false;
+          pollers.delete(taskId);
+          await load();
+          return;
+        }
         if (res.status === 'queued') {
           msg.textContent = res.retryInSeconds
             ? L(`الطابور ممتلئ — إعادة محاولة بعد ${res.retryInSeconds} ثانية`, `Queue full — retrying in ${res.retryInSeconds}s`)
@@ -380,6 +429,51 @@ export async function renderAnimate(ctx) {
     }
     btn.disabled = false;
   };
+
+  async function runFallback(scene, card) {
+    const msg = card.querySelector('[data-msg]');
+    const btn = card.querySelector('[data-fallback]');
+    const img = sceneImage(scene);
+    if (!img) { msg.textContent = L('المشهد مالوش صورة.', 'This scene has no image.'); return; }
+    btn.disabled = true;
+    try {
+      msg.textContent = L('بيتولّد على المحرك الاحتياطي (Hugging Face) من نفس الصورة...', 'Generating on the fallback engine (Hugging Face) from the same image...');
+      const clip = await generateInBrowser({
+        prompt: scene.motionPrompt || scene.prompt || '',
+        seconds: Math.min(8, Math.max(4, Number(scene.animation?.seconds) || 4)),
+        aspect: project.aspect,
+        imageUrl: img,   // the same reference image, never a different one
+        onProgress: (p) => { msg.textContent = `${L('المحرك الاحتياطي', 'Fallback engine')} ${p}%`; },
+      });
+      const res = await api.post(`/api/projects/${project.id}/scenes/${scene.id}/attach`, {
+        b64: clip.b64, mime: 'video/mp4', duration: Math.min(8, Math.max(4, Number(scene.animation?.seconds) || 4)), provider: 'hf_space',
+      });
+      msg.textContent = L('خلص على الاحتياطي، والكليب متسجل إنه من Hugging Face.', 'Done on the fallback; the clip is recorded as Hugging Face.');
+      await load();
+      return res;
+    } catch (err) {
+      // A fallback that is out of quota is a wait, not a failure.
+      const outOfQuota = /quota|refus/i.test(err.message || '');
+      msg.textContent = outOfQuota
+        ? L('المزوّد مشغول — إعادة المحاولة لاحقًا (حصة الاحتياطي خلصت).', 'Provider busy — retry later (the fallback quota is spent).')
+        : err.message;
+      btn.disabled = false;
+    }
+  }
+
+  const fbToggle = view.querySelector('#an-fallback');
+  if (fbToggle) {
+    fbToggle.onchange = async () => {
+      try {
+        const res = await api.post('/api/settings/engines', { fallbackEnabled: fbToggle.checked });
+        engines.fallback.enabled = res.fallback.enabled;
+        draw();
+      } catch (err) {
+        fbToggle.checked = !fbToggle.checked;
+        log(err.message);
+      }
+    };
+  }
 
   ctx.state.cleanup = () => { pollers.clear(); };
   await load();
