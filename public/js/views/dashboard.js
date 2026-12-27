@@ -452,16 +452,20 @@ async function charactersDialog(projectId = null) {
     }))}</div>
     <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px">
       ${characters.length ? characters.map((c) => `
-        <div class="card" style="display:flex;align-items:center;gap:10px;padding:10px 12px" data-row="${esc(c.id)}">
+        <div class="card" style="display:grid;grid-template-columns:44px minmax(0,1fr);gap:10px;padding:10px 12px;align-items:start" data-row="${esc(c.id)}">
           ${c.refUrl ? `<img src="${esc(c.refUrl)}" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:10px" />` : `<span class="tag">${esc(localized({ ar: 'بدون صورة', en: 'no still' }))}</span>`}
-          <div style="flex:1;min-width:0">
-            <b>${esc(c.name)}</b>
-            <div class="card-sub" style="margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.block || '')}</div>
-            ${c.filmRefUrl ? `<div class="muted" style="font-size:11.5px">${esc(localized({ ar: 'المرجع المعتمد للفيلم', en: 'Approved film reference' }))}: <code>${esc(String(c.filmRefUrl).split('/media/').pop())}</code> · ${esc(localized({ ar: 'الهوية', en: 'identity' }))}: <code>${esc(String(c.refUrl || '').split('/media/').pop())}</code></div>` : ''}
+          <div style="min-width:0">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;justify-content:space-between">
+              <b>${esc(c.name)}</b>
+              <div style="display:flex;flex-wrap:wrap;gap:6px">
+                <button class="btn sm" data-edit="${esc(c.id)}">${esc(localized({ ar: 'تحرير', en: 'Edit' }))}</button>
+                ${c.refUrl ? `<a class="btn sm" href="#/animate?image=${encodeURIComponent(c.refUrl)}">${esc(localized({ ar: 'حرّك الصورة دي', en: 'Animate this still' }))}</a>` : ''}
+                <button class="btn sm ghost" data-del="${esc(c.id)}">${esc(t('common.delete'))}</button>
+              </div>
+            </div>
+            <div class="card-sub" dir="ltr" style="margin:4px 0 0;direction:ltr;text-align:left;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(c.block || '')}</div>
+            ${c.filmRefUrl ? `<div class="muted" dir="ltr" style="font-size:11.5px;direction:ltr;text-align:left;margin-top:4px;line-height:1.6;word-break:break-all">${esc(localized({ ar: 'المرجع المعتمد للفيلم', en: 'Approved film reference' }))}: <code>${esc(String(c.filmRefUrl).split('/media/').pop())}</code><br>${esc(localized({ ar: 'الهوية', en: 'identity' }))}: <code>${esc(String(c.refUrl || '').split('/media/').pop())}</code></div>` : ''}
           </div>
-          <button class="btn sm" data-edit="${esc(c.id)}">${esc(localized({ ar: 'تحرير', en: 'Edit' }))}</button>
-          ${c.refUrl ? `<a class="btn sm" href="#/animate?image=${encodeURIComponent(c.refUrl)}">${esc(localized({ ar: 'حرّك الصورة دي', en: 'Animate this still' }))}</a>` : ''}
-          <button class="btn sm ghost" data-del="${esc(c.id)}">${esc(t('common.delete'))}</button>
         </div>`).join('') : `<div class="hint">${esc(localized({ ar: 'مفيش شخصيات محفوظة بعد.', en: 'No saved characters yet.' }))}</div>`}
     </div>
     <div style="margin:16px 0 10px;padding-top:14px;border-top:1px solid #2a2f3a">
