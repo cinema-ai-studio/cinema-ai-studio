@@ -5,10 +5,10 @@
 // background, and camera movement. Hair and clothes move as part of the motion but are not controlled
 // on their own, and lip sync needs a paid provider, so that row is labelled and locked instead of faked.
 
-import { api } from '../api.js?v=my66bmcf';
-import { generateInBrowser } from '../browser-gen.js?v=my66bmcf';
-import { esc } from '../ui.js?v=my66bmcf';
-import { getLocale } from '../i18n.js?v=my66bmcf';
+import { api } from '../api.js?v=my66fup3';
+import { generateInBrowser } from '../browser-gen.js?v=my66fup3';
+import { esc } from '../ui.js?v=my66fup3';
+import { getLocale } from '../i18n.js?v=my66fup3';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
@@ -287,8 +287,9 @@ export async function renderAnimate(ctx) {
                        <div class="muted" style="font-size:11.5px;margin-top:4px">${esc(errorText(s.animation?.error))}</div>
                      </div>`
                   : `<div style="text-align:center;padding:10px">
-                       ${img ? `<img src="${esc(img)}" alt="" style="max-height:96px;border-radius:8px;opacity:.55" />` : ''}
+                       ${img ? `<img src="${esc(img)}" alt="" style="max-height:96px;border-radius:8px;opacity:.8" />` : ''}
                        <div style="margin-top:6px;font-size:12.5px;color:#9aa4b2">${esc(status === 'generating' ? L('قيد التوليد...', 'Generating...') : L('لسه متحركش — مفيش كليب للمشهد', 'Not animated yet — this scene has no clip'))}</div>
+                       ${s.imageUrl ? `<div class="muted" dir="ltr" style="margin-top:3px;font-size:10.5px;direction:ltr;word-break:break-all">${esc(L('صورة المشهد', 'Scene still'))}: <code>${esc(String(s.imageUrl).split('/media/').pop())}</code></div>` : ''}
                      </div>`}
             </div>
             <div class="field" style="margin:0 0 8px">
