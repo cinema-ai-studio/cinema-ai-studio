@@ -429,14 +429,18 @@ async function charactersDialog() {
           <button class="btn sm ghost" data-del="${esc(c.id)}">${esc(t('common.delete'))}</button>
         </div>`).join('') : `<div class="hint">${esc(localized({ ar: 'مفيش شخصيات محفوظة بعد.', en: 'No saved characters yet.' }))}</div>`}
     </div>
-    <div class="field"><label class="label">${esc(localized({ ar: 'الاسم', en: 'Name' }))}</label><input class="input" id="ch-name" /></div>
-    <div class="field"><label class="label">${esc(localized({ ar: 'السن', en: 'Age' }))}</label><input class="input" id="ch-age" placeholder="32" /></div>
-    <div class="field"><label class="label">${esc(localized({ ar: 'الشكل (بالإنجليزي)', en: 'Appearance (English)' }))}</label><input class="input" id="ch-appearance" placeholder="tall, olive skin, short dark curly hair" /></div>
-    <div class="field"><label class="label">${esc(localized({ ar: 'الملابس', en: 'Clothing' }))}</label><input class="input" id="ch-clothing" placeholder="a navy linen shirt and a canvas apron" /></div>
-    <div class="field"><label class="label">${esc(localized({ ar: 'إكسسوارات', en: 'Accessories' }))}</label><input class="input" id="ch-accessories" placeholder="round brass glasses" /></div>
-    <div class="field"><label class="label">${esc(localized({ ar: 'تعبيرات الوجه', en: 'Facial expression' }))}</label><input class="input" id="ch-expression" placeholder="calm, slightly amused" /></div>
-    <div class="field"><label class="label">${esc(localized({ ar: 'طريقة الحركة', en: 'Movement style' }))}</label><input class="input" id="ch-movement" placeholder="steady, unhurried walk" /></div>
-    <div class="field"><label class="label">${esc(localized({ ar: 'الشخصية', en: 'Personality' }))}</label><input class="input" id="ch-personality" placeholder="warm, direct" /></div>
+    <div style="margin:16px 0 10px;padding-top:14px;border-top:1px solid #2a2f3a">
+      <b>${esc(localized({ ar: 'إضافة شخصية جديدة', en: 'Add a new character' }))}</b>
+      <div class="hint" style="margin-top:4px">${esc(localized({ ar: 'الحقول تحت فاضية — بتتكتب من الأول لكل شخصية جديدة، ومفيش أي بيانات محفوظة جواها.', en: 'The fields below are empty — they are written fresh for each new character, and hold no saved data.' }))}</div>
+    </div>
+    <div class="field"><label class="label">${esc(localized({ ar: 'الاسم', en: 'Name' }))}</label><input class="input" id="ch-name" autocomplete="off" /></div>
+    <div class="field"><label class="label">${esc(localized({ ar: 'السن', en: 'Age' }))}</label><input class="input" id="ch-age" autocomplete="off" /></div>
+    <div class="field"><label class="label">${esc(localized({ ar: 'الشكل (بالإنجليزي)', en: 'Appearance (English)' }))}</label><input class="input" id="ch-appearance" autocomplete="off" /></div>
+    <div class="field"><label class="label">${esc(localized({ ar: 'الملابس', en: 'Clothing' }))}</label><input class="input" id="ch-clothing" autocomplete="off" /></div>
+    <div class="field"><label class="label">${esc(localized({ ar: 'إكسسوارات', en: 'Accessories' }))}</label><input class="input" id="ch-accessories" autocomplete="off" /></div>
+    <div class="field"><label class="label">${esc(localized({ ar: 'تعبيرات الوجه', en: 'Facial expression' }))}</label><input class="input" id="ch-expression" autocomplete="off" /></div>
+    <div class="field"><label class="label">${esc(localized({ ar: 'طريقة الحركة', en: 'Movement style' }))}</label><input class="input" id="ch-movement" autocomplete="off" /></div>
+    <div class="field"><label class="label">${esc(localized({ ar: 'الشخصية', en: 'Personality' }))}</label><input class="input" id="ch-personality" autocomplete="off" /></div>
     <div class="field"><label class="label">${esc(localized({ ar: 'صورة مرجعية (اختياري)', en: 'Reference still (optional)' }))}</label>
       <input id="ch-file" type="file" accept="image/png,image/jpeg,image/webp" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none" />
       <label for="ch-file" class="btn" id="ch-file-btn" style="width:100%;justify-content:center;cursor:pointer">${esc(localized({ ar: 'اختاري صورة للشخصية', en: 'Choose a still' }))}</label></div>
