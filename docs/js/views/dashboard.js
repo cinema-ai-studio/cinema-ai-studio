@@ -1,7 +1,7 @@
-import { api } from '../api.js?v=my5w15vy';
-import { t, localized } from '../i18n.js?v=my5w15vy';
-import { esc, icons, fmtDate, toast, modal } from '../ui.js?v=my5w15vy';
-import { createProjectDialog, state, navigate } from '../app.js?v=my5w15vy';
+import { api } from '../api.js?v=my5w1p12';
+import { t, localized } from '../i18n.js?v=my5w1p12';
+import { esc, icons, fmtDate, toast, modal } from '../ui.js?v=my5w1p12';
+import { createProjectDialog, state, navigate } from '../app.js?v=my5w1p12';
 
 export async function renderDashboard(ctx) {
   const { view } = ctx;
