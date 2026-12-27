@@ -180,6 +180,7 @@ export async function renderAnimate(ctx) {
   const scenesEl = view.querySelector('#an-scenes');
   const logEl = view.querySelector('#an-log');
   let project = null;
+  const charNames = new Map();
   const pollers = new Map();
 
   const log = (msg) => { logEl.textContent = msg; };
@@ -199,6 +200,12 @@ export async function renderAnimate(ctx) {
       } catch { /* the page still shows what the database says */ }
     }
     project = data.project;
+    if (!charNames.size) {
+      try {
+        const list = await api.get('/api/characters');
+        (list.characters || []).forEach((c) => charNames.set(c.id, c.name));
+      } catch { /* the card still works without the name */ }
+    }
     draw();
     // Anything still in flight resumes polling on its own after a reload.
     (project.scenes || []).forEach((s) => {
@@ -250,6 +257,7 @@ export async function renderAnimate(ctx) {
               <b>${esc(L('مشهد', 'Scene'))} ${i + 1}</b>
               <span data-chip>${chip(status, progress)}</span>
             </div>
+            ${s.characterId ? `<div class="muted" style="font-size:11.5px;margin-bottom:6px">${esc(L('الشخصية', 'Character'))}: ${esc(charNames.get(s.characterId) || s.characterId)}${s.characterRefUrl ? ` · ${esc(L('مرجعها', 'reference'))}: ${esc(String(s.characterRefUrl).split('/media/').pop())}` : ''}</div>` : ''}
             ${s.videoUrl && status === 'completed' ? `<div class="muted" style="font-size:11.5px;margin-bottom:6px;line-height:1.7">
               ${esc(L('المحرك', 'Engine'))}: <b>${esc(s.videoProvider === 'agnes_video' ? 'Agnes AI' : (ENGINE_LABEL[s.videoProvider] || s.videoProvider || '—'))}</b>
               ${s.generatedAt ? ` · ${esc(L('تاريخ', 'Date'))}: ${esc(new Date(s.generatedAt).toLocaleString(getLocale() === 'ar' ? 'ar-EG' : 'en-GB', { dateStyle: 'short', timeStyle: 'short' }))}` : ''}
