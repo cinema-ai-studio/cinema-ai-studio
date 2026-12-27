@@ -5,10 +5,10 @@
 // background, and camera movement. Hair and clothes move as part of the motion but are not controlled
 // on their own, and lip sync needs a paid provider, so that row is labelled and locked instead of faked.
 
-import { api } from '../api.js?v=my64qjrv';
-import { generateInBrowser } from '../browser-gen.js?v=my64qjrv';
-import { esc } from '../ui.js?v=my64qjrv';
-import { getLocale } from '../i18n.js?v=my64qjrv';
+import { api } from '../api.js?v=my64tjfr';
+import { generateInBrowser } from '../browser-gen.js?v=my64tjfr';
+import { esc } from '../ui.js?v=my64tjfr';
+import { getLocale } from '../i18n.js?v=my64tjfr';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
@@ -185,12 +185,23 @@ export async function renderAnimate(ctx) {
 
   const log = (msg) => { logEl.textContent = msg; };
 
-  async function load() {
+  async function load(attempt = 1) {
     if (!projectId) {
       scenesEl.innerHTML = `<div class="card"><p>${esc(L('اعملي مشروع بمشاهد الأول، وبعدها ارجعي هنا لتحريكها.', 'Create a project with scenes first, then come back here to animate them.'))}</p></div>`;
       return;
     }
-    let data = await api.get(`/api/projects/${projectId}`);
+    let data;
+    try {
+      data = await api.get(`/api/projects/${projectId}`);
+    } catch (err) {
+      // A silent blank panel is worse than a stated problem: say what happened, and try once more.
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 600));
+        return load(attempt + 1);
+      }
+      scenesEl.innerHTML = `<div class="card"><p>${esc(L(`مقدرتش أحمّل مشاهد المشروع: ${err.message}`, `Could not load this project's scenes: ${err.message}`))}</p></div>`;
+      return;
+    }
     // A clip stored on someone else's temporary link may be gone; check before showing it as ready.
     const external = (data.project.scenes || []).some((sc) => sc.videoUrl && !/\/functions\/v1\/app\/media\//.test(sc.videoUrl));
     if (external) {
