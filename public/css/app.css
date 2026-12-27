@@ -376,8 +376,14 @@ html[dir='ltr'] .scrub b { transform: translate(-50%, -50%); }
 .provider-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
 /* ---------- modal / toast ---------- */
-.modal-host { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 20px; background: rgba(3,3,8,0.72); backdrop-filter: blur(6px); }
-.modal { width: min(520px, 100%); border-radius: 20px; border: 1px solid var(--line-strong); background: var(--panel-solid); box-shadow: var(--shadow); padding: 22px; display: grid; gap: 14px; animation: pop 0.18s ease; }
+.modal-host { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 20px; background: rgba(3,3,8,0.72); backdrop-filter: blur(6px); overflow: auto; }
+/* A dialog must never leave the viewport, in either direction: a long unbreakable string inside it
+   (an id, a URL, an English prompt block) used to stretch the grid track and push the dialog off the
+   left edge in RTL. Every level gets min-width:0 so the track can shrink, and long words break. */
+.modal { width: min(520px, 100%); max-width: 100%; max-height: calc(100vh - 40px); min-width: 0; overflow: auto; border-radius: 20px; border: 1px solid var(--line-strong); background: var(--panel-solid); box-shadow: var(--shadow); padding: 22px; display: grid; gap: 14px; animation: pop 0.18s ease; }
+.modal > *, .modal-body, .modal-body > * { min-width: 0; max-width: 100%; }
+.modal-body { display: grid; gap: 10px; overflow-wrap: anywhere; }
+.modal code, .modal .hint, .modal [data-binding] { overflow-wrap: anywhere; word-break: break-word; }
 @keyframes pop { from { transform: scale(0.97); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 .modal h3 { margin: 0; font-size: 17px; }
 .modal-actions { display: flex; gap: 8px; justify-content: flex-end; }
