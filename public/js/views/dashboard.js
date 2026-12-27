@@ -133,7 +133,7 @@ export async function renderDashboard(ctx) {
       const kind = btn.dataset.launch;
       if (kind === 'topic') return topicDialog();
       if (kind === 't2v' || kind === 'i2v') return createProjectDialog();
-      if (kind === 'characters') return charactersDialog();
+      if (kind === 'characters') return charactersDialog(new URLSearchParams((location.hash.split('?')[1] || '')).get('project'));
       if (kind === 'longform') return longformDialog();
       if (kind === 'director') return directorDialog();
       if (kind === 'ad') return adDialog();
@@ -412,36 +412,58 @@ async function longformDialog() {
 
 
 // Character studio: one saved profile, one fixed description block, one reference still.
-async function charactersDialog() {
+async function charactersDialog(projectId = null) {
   const isAr = (state.me?.locale || 'ar') === 'ar';
   const { characters } = await api.get('/api/characters');
+  let project = null;
+  if (projectId) {
+    try { project = (await api.get(`/api/projects/${projectId}`)).project; } catch { project = null; }
+  }
+  // The form is bound to exactly one character: whichever row is selected. Nothing is copied from
+  // another project, another character, or a previous session - an empty form stays empty.
+  let editingId = null;
+  const FIELDS = ['age', 'appearance', 'clothing', 'accessories', 'expression', 'movement', 'personality'];
   const wrap = document.createElement('div');
+  const fill = (c) => {
+    editingId = c ? c.id : null;
+    wrap.querySelector('#ch-name').value = c ? c.name : '';
+    FIELDS.forEach((f) => { wrap.querySelector(`#ch-${f}`).value = c ? (c[f] || '') : ''; });
+    const bound = wrap.querySelector('[data-binding]');
+    bound.innerHTML = c
+      ? `<b>${esc(localized({ ar: 'بتحرري', en: 'Editing' }))}: ${esc(c.name)}</b> · ${esc(localized({ ar: 'معرّف الشخصية', en: 'Character id' }))}: <code>${esc(c.id)}</code> · ${esc(localized({ ar: 'المشروع', en: 'Project' }))}: <code>${esc(c.projectId || (project ? project.id : '—'))}</code>`
+      : `<b>${esc(localized({ ar: 'شخصية جديدة', en: 'New character' }))}</b> · ${esc(localized({ ar: 'الحقول فاضية', en: 'the fields are empty' }))} · ${esc(localized({ ar: 'المشروع', en: 'Project' }))}: <code>${esc(project ? project.id : '—')}</code>`;
+    wrap.querySelectorAll('[data-edit]').forEach((b) => { b.classList.toggle('primary', b.dataset.edit === editingId); });
+    const del = wrap.querySelector('#ch-remove-img');
+    if (del) del.style.display = 'none';
+  };
   wrap.innerHTML = `
+    <div class="hint" style="margin-bottom:10px">${esc(localized({
+      ar: `المشروع الحالي: ${project ? project.title : 'مفيش مشروع محدد — الشخصية بتتحفظ على حسابك بس'}`,
+      en: `Current project: ${project ? project.title : 'none selected — the character is saved on your account only'}`,
+    }))}</div>
     <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px">
       ${characters.length ? characters.map((c) => `
-        <div class="card" style="display:flex;align-items:center;gap:10px;padding:10px 12px">
+        <div class="card" style="display:flex;align-items:center;gap:10px;padding:10px 12px" data-row="${esc(c.id)}">
           ${c.refUrl ? `<img src="${esc(c.refUrl)}" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:10px" />` : `<span class="tag">${esc(localized({ ar: 'بدون صورة', en: 'no still' }))}</span>`}
           <div style="flex:1;min-width:0">
             <b>${esc(c.name)}</b>
-            <div class="card-sub" style="margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.block)}</div>
+            <div class="card-sub" style="margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.block || '')}</div>
           </div>
+          <button class="btn sm" data-edit="${esc(c.id)}">${esc(localized({ ar: 'تحرير', en: 'Edit' }))}</button>
           ${c.refUrl ? `<a class="btn sm" href="#/animate?image=${encodeURIComponent(c.refUrl)}">${esc(localized({ ar: 'حرّك الصورة دي', en: 'Animate this still' }))}</a>` : ''}
           <button class="btn sm ghost" data-del="${esc(c.id)}">${esc(t('common.delete'))}</button>
         </div>`).join('') : `<div class="hint">${esc(localized({ ar: 'مفيش شخصيات محفوظة بعد.', en: 'No saved characters yet.' }))}</div>`}
     </div>
     <div style="margin:16px 0 10px;padding-top:14px;border-top:1px solid #2a2f3a">
-      <b>${esc(localized({ ar: 'إضافة شخصية جديدة', en: 'Add a new character' }))}</b>
-      <div class="hint" style="margin-top:4px">${esc(localized({ ar: 'الحقول تحت فاضية — بتتكتب من الأول لكل شخصية جديدة، ومفيش أي بيانات محفوظة جواها.', en: 'The fields below are empty — they are written fresh for each new character, and hold no saved data.' }))}</div>
+      <div data-binding class="hint" style="margin-bottom:8px"></div>
+      <button class="btn sm" id="ch-new">${esc(localized({ ar: 'شخصية جديدة (فاضي)', en: 'New character (empty)' }))}</button>
     </div>
     <div class="field"><label class="label">${esc(localized({ ar: 'الاسم', en: 'Name' }))}</label><input class="input" id="ch-name" autocomplete="off" /></div>
-    <div class="field"><label class="label">${esc(localized({ ar: 'السن', en: 'Age' }))}</label><input class="input" id="ch-age" autocomplete="off" /></div>
-    <div class="field"><label class="label">${esc(localized({ ar: 'الشكل (بالإنجليزي)', en: 'Appearance (English)' }))}</label><input class="input" id="ch-appearance" autocomplete="off" /></div>
-    <div class="field"><label class="label">${esc(localized({ ar: 'الملابس', en: 'Clothing' }))}</label><input class="input" id="ch-clothing" autocomplete="off" /></div>
-    <div class="field"><label class="label">${esc(localized({ ar: 'إكسسوارات', en: 'Accessories' }))}</label><input class="input" id="ch-accessories" autocomplete="off" /></div>
-    <div class="field"><label class="label">${esc(localized({ ar: 'تعبيرات الوجه', en: 'Facial expression' }))}</label><input class="input" id="ch-expression" autocomplete="off" /></div>
-    <div class="field"><label class="label">${esc(localized({ ar: 'طريقة الحركة', en: 'Movement style' }))}</label><input class="input" id="ch-movement" autocomplete="off" /></div>
-    <div class="field"><label class="label">${esc(localized({ ar: 'الشخصية', en: 'Personality' }))}</label><input class="input" id="ch-personality" autocomplete="off" /></div>
-    <div class="field"><label class="label">${esc(localized({ ar: 'صورة مرجعية (اختياري)', en: 'Reference still (optional)' }))}</label>
+    ${FIELDS.map((f) => `<div class="field"><label class="label">${esc(localized({
+      ar: { age: 'السن', appearance: 'الشكل (بالإنجليزي)', clothing: 'الملابس', accessories: 'إكسسوارات', expression: 'تعبيرات الوجه', movement: 'طريقة الحركة', personality: 'الشخصية' }[f],
+      en: { age: 'Age', appearance: 'Appearance (English)', clothing: 'Clothing', accessories: 'Accessories', expression: 'Facial expression', movement: 'Movement style', personality: 'Personality' }[f],
+    }))}</label><input class="input" id="ch-${f}" autocomplete="off" /></div>`).join('')}
+    <div class="field"><label class="label">${esc(localized({ ar: 'صورة مرجعية (اختياري — بتتغير بس لو اخترتي صورة جديدة)', en: 'Reference still (optional — only replaced when you pick a new one)' }))}</label>
       <input id="ch-file" type="file" accept="image/png,image/jpeg,image/webp" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none" />
       <label for="ch-file" class="btn" id="ch-file-btn" style="width:100%;justify-content:center;cursor:pointer">${esc(localized({ ar: 'اختاري صورة للشخصية', en: 'Choose a still' }))}</label></div>
     <div class="hint">${esc(localized({ ar: 'الوصف بيتكتب مرة واحدة وبيتحقن زي ما هو في كل مشهد — إعادة الصياغة هي اللي بتخلي الشخصية تتغيّر بين اللقطات. الصورة المرجعية بتقلل الاختلاف ومش بتمنعه.', en: 'The description is written once and injected verbatim into every shot — paraphrasing is what makes a character drift. The reference still reduces drift; it does not prevent it.' }))}</div>`;
@@ -451,32 +473,30 @@ async function charactersDialog() {
     actions: [
       { label: t('common.close'), kind: 'ghost' },
       {
-        label: localized({ ar: 'احفظ الشخصية', en: 'Save the character' }),
+        label: localized({ ar: 'احفظ', en: 'Save' }),
         kind: 'primary',
         onClick: async () => {
           const name = wrap.querySelector('#ch-name').value.trim();
           if (!name) { toast(localized({ ar: 'اكتب الاسم.', en: 'Write the name.' }), 'error'); return false; }
+          const payload = { name };
+          FIELDS.forEach((f) => { payload[f] = wrap.querySelector(`#ch-${f}`).value.trim(); });
           try {
-            let refAssetId = null;
-            const file = wrap.querySelector('#ch-file').files?.[0];
-            if (file) {
-              const buf = await file.arrayBuffer();
-              const res = await fetch(`${window.__API_BASE__}/api/upload`, { method: 'POST', credentials: 'include', headers: { 'content-type': file.type || 'image/jpeg' }, body: buf });
-              if (res.ok) refAssetId = (await res.json()).asset?.id || null;
+            if (editingId) {
+              // Only the selected character is written; the project and the still stay as they are.
+              await api.put(`/api/characters/${editingId}`, payload);
+              toast(localized({ ar: 'اتحفظت على الشخصية المحددة', en: 'Saved on the selected character' }), 'ok');
+            } else {
+              let refAssetId = null;
+              const file = wrap.querySelector('#ch-file').files?.[0];
+              if (file) {
+                const buf = await file.arrayBuffer();
+                const res = await fetch(`${window.__API_BASE__}/api/upload`, { method: 'POST', credentials: 'include', headers: { 'content-type': file.type || 'image/jpeg' }, body: buf });
+                if (res.ok) refAssetId = (await res.json()).asset?.id || null;
+              }
+              await api.post('/api/characters', { ...payload, refAssetId, projectId: project ? project.id : null });
+              toast(localized({ ar: 'الشخصية اتحفظت', en: 'Character saved' }), 'ok');
             }
-            await api.post('/api/characters', {
-              name,
-              age: wrap.querySelector('#ch-age').value.trim(),
-              appearance: wrap.querySelector('#ch-appearance').value.trim(),
-              clothing: wrap.querySelector('#ch-clothing').value.trim(),
-              accessories: wrap.querySelector('#ch-accessories').value.trim(),
-              expression: wrap.querySelector('#ch-expression').value.trim(),
-              movement: wrap.querySelector('#ch-movement').value.trim(),
-              personality: wrap.querySelector('#ch-personality').value.trim(),
-              refAssetId,
-            });
-            toast(localized({ ar: 'الشخصية اتحفظت', en: 'Character saved' }), 'ok');
-            await charactersDialog();
+            await charactersDialog(projectId);
           } catch (err) {
             toast(err.message, 'error');
             return false;
@@ -486,15 +506,25 @@ async function charactersDialog() {
       },
     ],
   });
-  wrap.querySelectorAll('[data-del]').forEach((b) => {
-    b.onclick = async () => {
-      try { await api.del(`/api/characters/${b.dataset.del}`); toast(localized({ ar: 'اتشالت', en: 'Removed' }), 'ok'); await charactersDialog(); } catch (err) { toast(err.message, 'error'); }
+  wrap.querySelectorAll('[data-edit]').forEach((b) => {
+    b.onclick = () => {
+      const c = characters.find((x) => x.id === b.dataset.edit);
+      if (!c) return;
+      fill(c);
+      wrap.querySelector('#ch-name').scrollIntoView({ block: 'center', behavior: 'smooth' });
     };
   });
+  wrap.querySelectorAll('[data-del]').forEach((b) => {
+    b.onclick = async () => {
+      try { await api.del(`/api/characters/${b.dataset.del}`); toast(localized({ ar: 'اتشالت', en: 'Removed' }), 'ok'); await charactersDialog(projectId); } catch (err) { toast(err.message, 'error'); }
+    };
+  });
+  wrap.querySelector('#ch-new').onclick = () => { fill(null); wrap.querySelector('#ch-name').focus(); };
   const fileInput = wrap.querySelector('#ch-file');
   fileInput.onchange = () => {
     const f = fileInput.files?.[0];
     if (f) wrap.querySelector('#ch-file-btn').textContent = f.name;
   };
+  fill(null);
   return modalRef;
 }

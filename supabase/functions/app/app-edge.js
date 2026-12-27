@@ -1474,6 +1474,15 @@ app.get('/api/characters', async (c) => {
   return json(c, {
     characters: rows.map((r) => ({
       id: r.id, name: r.name, profile: JSON.parse(r.profile || '{}'), refUrl: r.ref_url || null,
+      // The form is filled from these, so every stored field is handed over as it is stored.
+      age: (JSON.parse(r.profile || '{}').age) || '',
+      appearance: (JSON.parse(r.profile || '{}').appearance) || '',
+      clothing: (JSON.parse(r.profile || '{}').clothing) || '',
+      accessories: (JSON.parse(r.profile || '{}').accessories) || '',
+      expression: (JSON.parse(r.profile || '{}').expression) || '',
+      movement: (JSON.parse(r.profile || '{}').movement) || '',
+      personality: (JSON.parse(r.profile || '{}').personality) || '',
+      projectId: (JSON.parse(r.profile || '{}').projectId) || null,
       block: (() => { const p = JSON.parse(r.profile || '{}'); return p.blockEn || null; })(),
       blockAr: (() => { const p = JSON.parse(r.profile || '{}'); return p.blockEn ? null : characterBlock(p); })(),
       needsTranslation: (() => { const p = JSON.parse(r.profile || '{}'); return !p.blockEn && /[\u0600-\u06FF]/.test(characterBlock(p)); })(),
@@ -1488,7 +1497,17 @@ app.post('/api/characters', async (c) => {
   const body = await c.req.json().catch(() => ({}));
   const name = String(body.name || '').trim();
   if (!name) return err(c, 400, 'NAME_REQUIRED', 'Give the character a name.');
+  // A character belongs to one project. It is stored on the character, not inferred from whatever
+  // was last open, so two projects can never share a character by accident.
+  const projectId = String(body.projectId || '').trim();
+  let boundProject = null;
+  if (projectId) {
+    const owned = await get(c.env, 'SELECT id FROM projects WHERE id = ? AND user_id = ?', [projectId, user.id]);
+    if (!owned) return err(c, 404, 'NOT_FOUND', 'That project is not yours.');
+    boundProject = owned.id;
+  }
   const profile = {
+    projectId: boundProject,
     name: name.slice(0, 60),
     age: String(body.age || '').slice(0, 40),
     appearance: String(body.appearance || '').slice(0, 300),
@@ -1540,6 +1559,51 @@ app.post('/api/characters/:id/translate', async (c) => {
   profile.needsTranslation = false;
   await run(c.env, 'UPDATE characters SET profile = ? WHERE id = ?', [JSON.stringify(profile), row.id]);
   return json(c, { character: { id: row.id, name: row.name, block: translated, translated: true } });
+});
+
+app.put('/api/characters/:id', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
+  const row = await get(c.env, 'SELECT * FROM characters WHERE id = ? AND user_id = ?', [c.req.param('id'), user.id]);
+  if (!row) return err(c, 404, 'NOT_FOUND', 'Character not found.');
+  const body = await c.req.json().catch(() => ({}));
+  const profile = JSON.parse(row.profile || '{}');
+  const pick = (key, max) => (body[key] === undefined ? (profile[key] || '') : String(body[key]).slice(0, max));
+  const next = {
+    ...profile,
+    name: body.name === undefined ? row.name : String(body.name).trim().slice(0, 60) || row.name,
+    age: pick('age', 40),
+    appearance: pick('appearance', 300),
+    clothing: pick('clothing', 200),
+    accessories: pick('accessories', 160),
+    expression: pick('expression', 120),
+    movement: pick('movement', 120),
+    personality: pick('personality', 160),
+  };
+  if (body.projectId !== undefined) {
+    const pid = String(body.projectId || '').trim();
+    if (pid) {
+      const owned = await get(c.env, 'SELECT id FROM projects WHERE id = ? AND user_id = ?', [pid, user.id]);
+      if (!owned) return err(c, 404, 'NOT_FOUND', 'That project is not yours.');
+      next.projectId = owned.id;
+    } else {
+      next.projectId = null;
+    }
+  }
+  const given = String(body.blockEn || '').trim();
+  if (given) next.blockEn = given.slice(0, 900);
+  // A name that changed keeps its English block in step, or the prompt would still call the old name.
+  if (given || !next.blockEn) {
+    const translated = await translateCharacterBlock(characterBlock(next));
+    if (translated) next.blockEn = translated;
+  }
+  next.needsTranslation = !next.blockEn && /[\u0600-\u06FF]/.test(characterBlock(next));
+  await run(c.env, 'UPDATE characters SET name = ?, profile = ? WHERE id = ? AND user_id = ?', [
+    next.name, JSON.stringify(next), row.id, user.id,
+  ]);
+  return json(c, {
+    character: { id: row.id, name: next.name, profile: next, refUrl: row.ref_url || null, block: next.blockEn || null, needsTranslation: !!next.needsTranslation },
+  });
 });
 
 app.delete('/api/characters/:id', async (c) => {
