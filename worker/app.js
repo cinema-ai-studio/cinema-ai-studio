@@ -1504,10 +1504,18 @@ app.post('/api/characters', async (c) => {
     if (asset) refUrl = asset.url;
   }
   const blockAr = characterBlock(profile);
-  const translated = await translateCharacterBlock(blockAr);
-  if (translated) profile.blockEn = translated;
+  // A caller that already wrote the English block can hand it over: machine translation of a name
+  // turns "حياة" into "Laila", and a character whose name changes between shots is a different person.
+  const given = String(body.blockEn || '').trim();
+  let translated = null;
+  if (given) {
+    profile.blockEn = given.slice(0, 900);
+  } else {
+    translated = await translateCharacterBlock(blockAr);
+    if (translated) profile.blockEn = translated;
+  }
   // Untranslated Arabic must not reach a prompt: the provider turns it into garbled letters.
-  profile.needsTranslation = !translated && /[\u0600-\u06FF]/.test(blockAr);
+  profile.needsTranslation = !profile.blockEn && /[\u0600-\u06FF]/.test(blockAr);
   const id = newId('chr_');
   await run(c.env, 'INSERT INTO characters (id, user_id, name, profile, ref_url, created_at) VALUES (?,?,?,?,?,?)', [
     id, user.id, profile.name, JSON.stringify(profile), refUrl, nowIso(),
