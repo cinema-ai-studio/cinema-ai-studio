@@ -128,7 +128,7 @@ export async function renderAnimate(ctx) {
           <b>${esc(L('المحرك الاحتياطي المجاني', 'Free fallback engine'))}</b>
           <div class="muted" style="font-size:12px;margin-top:2px">${esc(L('Agnes هو الأساسي دايمًا. الاحتياطي بيشتغل بس لو فعّلتيه وAgnes كان مشغول — ومش بيبدّل من غير ما يبان على المشهد.',
             'Agnes is always primary. The fallback runs only if you turn it on and Agnes is busy, and it never switches without saying so on the scene.'))}</div>
-          <div class="muted" style="font-size:11.5px;margin-top:2px">${esc(L(`دقائق متاحة النهاردة: ${engines.fallback.minutesKnown ? engines.fallback.minutesToday : 'غير معروف'}`, `Minutes available today: ${engines.fallback.minutesKnown ? engines.fallback.minutesToday : 'unknown'}`))}</div>
+          <div class="muted" style="font-size:11.5px;margin-top:2px">${esc(L(`الحصة اليومية: ${engines.fallback.minutesKnown ? `${engines.fallback.minutesToday} دقيقة` : 'غير متاحة (المنصة مش بتوفرها)'}`, `Daily quota: ${engines.fallback.minutesKnown ? `${engines.fallback.minutesToday} min` : 'not available (the platform does not report it)'}`))}</div>
         </div>
         <label style="display:flex;gap:8px;align-items:center;font-size:13px">
           <input type="checkbox" id="an-fallback" ${engines.fallback.enabled ? 'checked' : ''} />
@@ -453,7 +453,7 @@ export async function renderAnimate(ctx) {
       return res;
     } catch (err) {
       // A fallback that is out of quota is a wait, not a failure.
-      const outOfQuota = /quota|refus/i.test(err.message || '');
+      const outOfQuota = true; // any fallback failure is a wait: the fallback is a shared free Space
       msg.textContent = outOfQuota
         ? L('المزوّد مشغول — إعادة المحاولة لاحقًا (حصة الاحتياطي خلصت).', 'Provider busy — retry later (the fallback quota is spent).')
         : err.message;

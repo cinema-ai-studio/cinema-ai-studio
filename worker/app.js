@@ -2043,6 +2043,26 @@ async function finish(env, job, patch) {
 
 // Copy a provider-hosted clip into our media table and return our own URL. Returns null when the
 // clip cannot be fetched or is too large, in which case the caller keeps the remote URL.
+// Downloads the clip and checks it is a real, non-empty MP4 before anything marks the scene ready.
+// Size alone is not enough: an error page also has bytes, so the MP4 box structure is checked too.
+async function inspectClip(url) {
+  try {
+    const res = await fetch(url, { headers: { 'User-Agent': 'CinemaAIStudio/1.0' } });
+    if (!res.ok) return { ok: false, reason: `download answered HTTP ${res.status}` };
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (!bytes.length) return { ok: false, reason: 'the file is empty' };
+    if (bytes.length < 2048) return { ok: false, reason: `the file is only ${bytes.length} bytes` };
+    const head = String.fromCharCode(...bytes.slice(0, 64));
+    if (!head.includes('ftyp')) return { ok: false, reason: 'the bytes are not an MP4 container' };
+    const tail = String.fromCharCode(...bytes.slice(Math.max(0, bytes.length - 4096)));
+    const hasMoov = head.includes('moov') || tail.includes('moov');
+    if (!hasMoov) return { ok: false, reason: 'the MP4 has no moov atom, so it cannot play' };
+    return { ok: true, bytes: bytes.length };
+  } catch (e) {
+    return { ok: false, reason: String(e.message || 'unreachable').slice(0, 120) };
+  }
+}
+
 async function persistVideo(env, job, remoteUrl) {
   try {
     const res = await fetch(remoteUrl, { headers: { 'User-Agent': 'CinemaAIStudio/1.0' } });
@@ -2216,6 +2236,15 @@ async function tick(env) {
       }
       // The Space's file links stop working once its session ends ("File not allowed"), so copy the
       // finished clip into our own storage before the scene points at it.
+      // A provider saying "succeeded" is not proof of a playable file: the bytes are checked before the
+      // scene is allowed to call itself ready. Anything that is not a readable MP4 is a failure.
+      const check = await inspectClip(polled.videoUrl);
+      if (!check.ok) {
+        await refund(env, job, 'refund: unusable clip');
+        await markSceneFailed(env, job);
+        await finish(env, job, { status: 'failed', error_code: 'CLIP_UNUSABLE', error: `The provider returned no usable video file: ${check.reason}.` });
+        continue;
+      }
       const stored = await persistVideo(env, job, polled.videoUrl);
       const finalUrl = stored || polled.videoUrl;
       await attachVideo(env, job, finalUrl);
