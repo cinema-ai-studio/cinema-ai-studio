@@ -4,9 +4,9 @@
 // section exists, its provider and price are named, and it turns on the day a key exists. Nothing here
 // pretends to work without a provider.
 
-import { api } from '../api.js?v=my5wm4ds';
-import { esc } from '../ui.js?v=my5wm4ds';
-import { getLocale } from '../i18n.js?v=my5wm4ds';
+import { api } from '../api.js?v=my5wor30';
+import { esc } from '../ui.js?v=my5wor30';
+import { getLocale } from '../i18n.js?v=my5wor30';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
