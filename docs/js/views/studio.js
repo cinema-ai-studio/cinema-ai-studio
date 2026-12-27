@@ -1,10 +1,10 @@
-import { api } from '../api.js?v=my5w1p12';
-import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my5w1p12';
-import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my5w1p12';
-import { generateInBrowser } from '../browser-gen.js?v=my5w1p12';
-import { t, localized } from '../i18n.js?v=my5w1p12';
-import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my5w1p12';
-import { state, navigate, refreshMe } from '../app.js?v=my5w1p12';
+import { api } from '../api.js?v=my5w5qxr';
+import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my5w5qxr';
+import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my5w5qxr';
+import { generateInBrowser } from '../browser-gen.js?v=my5w5qxr';
+import { t, localized } from '../i18n.js?v=my5w5qxr';
+import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my5w5qxr';
+import { state, navigate, refreshMe } from '../app.js?v=my5w5qxr';
 
 // Bundled CC0 music. The free serverless host cannot render music (no ffmpeg), so the app ships
 // a small library of public-domain tracks and mixes the chosen one in the browser export.

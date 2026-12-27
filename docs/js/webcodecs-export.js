@@ -9,7 +9,7 @@
 // A scene without a real video URL is skipped; a track that will not load is reported, never
 // replaced with silence pretending to be it.
 
-import { Muxer, ArrayBufferTarget } from './vendor/mp4-muxer.js?v=my5w1p12';
+import { Muxer, ArrayBufferTarget } from './vendor/mp4-muxer.js?v=my5w5qxr';
 
 const VIDEO_CODECS = ['avc1.42E01E', 'avc1.4D401F', 'avc1.640028'];
 const AUDIO_CODECS = ['opus'];

@@ -175,7 +175,15 @@ export async function renderAnimate(ctx) {
       scenesEl.innerHTML = `<div class="card"><p>${esc(L('اعملي مشروع بمشاهد الأول، وبعدها ارجعي هنا لتحريكها.', 'Create a project with scenes first, then come back here to animate them.'))}</p></div>`;
       return;
     }
-    const data = await api.get(`/api/projects/${projectId}`);
+    let data = await api.get(`/api/projects/${projectId}`);
+    // A clip stored on someone else's temporary link may be gone; check before showing it as ready.
+    const external = (data.project.scenes || []).some((sc) => sc.videoUrl && !/\/functions\/v1\/app\/media\//.test(sc.videoUrl));
+    if (external) {
+      try {
+        const res = await api.post(`/api/projects/${projectId}/clips/reverify`, {});
+        if (res.changed) data = await api.get(`/api/projects/${projectId}`);
+      } catch { /* the page still shows what the database says */ }
+    }
     project = data.project;
     draw();
     // Anything still in flight resumes polling on its own after a reload.
@@ -235,13 +243,18 @@ export async function renderAnimate(ctx) {
               ${s.animation?.bytes ? ` · ${esc(`${Math.round(s.animation.bytes / 1024)} KB`)}` : ''}
             </div>` : ''}
             <div style="aspect-ratio:16/9;background:#0b0b12;border:1px dashed rgba(255,255,255,.14);border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center;margin-bottom:8px;position:relative" data-media>
-              ${s.videoUrl
-                ? `<video src="${esc(s.videoUrl)}" controls playsinline preload="metadata" style="width:100%;height:100%;object-fit:cover"></video>
+              ${s.videoUrl && status === 'completed'
+                ? `<video src="${esc(`${s.videoUrl}#t=0.1`)}" controls playsinline preload="metadata" style="width:100%;height:100%;object-fit:cover"></video>
                    <span style="position:absolute;inset-inline-end:8px;top:8px;background:rgba(0,0,0,.6);border-radius:6px;padding:2px 6px;font-size:11px">${esc(`${Number(s.animation?.seconds) || s.duration || 4}s`)}</span>`
-                : `<div style="text-align:center;padding:10px">
-                     ${img ? `<img src="${esc(img)}" alt="" style="max-height:96px;border-radius:8px;opacity:.55" />` : ''}
-                     <div style="margin-top:6px;font-size:12.5px;color:#9aa4b2">${esc(L('لسه متحركش — مفيش كليب للمشهد', 'Not animated yet — this scene has no clip'))}</div>
-                   </div>`}
+                : status === 'generation_failed' || status === 'verify_failed' || status === 'failed'
+                  ? `<div style="text-align:center;padding:12px">
+                       <div style="font-size:13px;color:#ff8f8f;font-weight:700">${esc(status === 'verify_failed' ? L('فشل التحقق من الملف', 'File check failed') : L('فشل التوليد', 'Generation failed'))}</div>
+                       <div class="muted" style="font-size:11.5px;margin-top:4px">${esc(s.animation?.error || L('المزوّد ما أنتجش فيديو', 'The provider produced no video'))}</div>
+                     </div>`
+                  : `<div style="text-align:center;padding:10px">
+                       ${img ? `<img src="${esc(img)}" alt="" style="max-height:96px;border-radius:8px;opacity:.55" />` : ''}
+                       <div style="margin-top:6px;font-size:12.5px;color:#9aa4b2">${esc(status === 'generating' ? L('قيد التوليد...', 'Generating...') : L('لسه متحركش — مفيش كليب للمشهد', 'Not animated yet — this scene has no clip'))}</div>
+                     </div>`}
             </div>
             <div class="field" style="margin:0 0 8px">
               <label class="label">${esc(L('الحركة المطلوبة', 'Motion prompt'))}</label>

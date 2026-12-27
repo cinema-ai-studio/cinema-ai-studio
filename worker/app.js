@@ -1527,6 +1527,38 @@ app.post('/api/admin/animation-selftest', async (c) => {
   return json(c, { state: 'completed', bytes: check.bytes });
 });
 
+// A clip whose file lives on someone else's temporary link is not a finished clip: the Space deletes
+// those files, and a scene must not keep saying "completed" over a link that no longer plays. This
+// re-checks every scene that points outside our own media storage and downgrades the ones that are gone.
+app.post('/api/projects/:id/clips/reverify', async (c) => {
+  const user = await requireUser(c);
+  if (!user) return err(c, 401, 'UNAUTHENTICATED', 'Sign in first.');
+  const project = await get(c.env, 'SELECT * FROM projects WHERE id = ? AND user_id = ?', [c.req.param('id'), user.id]);
+  if (!project) return err(c, 404, 'NOT_FOUND', 'Project not found.');
+  const scenes = JSON.parse(project.scenes || '[]');
+  const base = (c.env.PUBLIC_BASE_URL || 'https://yphzkwtxsykkoremyhue.supabase.co/functions/v1/app').replace(/\/$/, '');
+  const checked = [];
+  let changed = false;
+  for (let i = 0; i < scenes.length; i += 1) {
+    const sc = scenes[i];
+    if (!sc.videoUrl) continue;
+    if (sc.videoUrl.startsWith(base) && sc.animation?.state === 'completed') { checked.push({ id: sc.id, ok: true, stored: true }); continue; }
+    if (sc.videoUrl.startsWith(base)) { checked.push({ id: sc.id, ok: true, stored: true }); continue; }
+    const check = await inspectClip(sc.videoUrl);
+    checked.push({ id: sc.id, ok: check.ok, stored: false, reason: check.reason || null });
+    if (!check.ok) {
+      scenes[i] = {
+        ...sc,
+        animation: { ...(sc.animation || {}), state: 'verify_failed', stateAt: nowIso(), error: `The clip link is no longer reachable: ${check.reason}` },
+        status: 'failed',
+      };
+      changed = true;
+    }
+  }
+  if (changed) await run(c.env, 'UPDATE projects SET scenes = ?, updated_at = ? WHERE id = ?', [JSON.stringify(scenes), nowIso(), project.id]);
+  return json(c, { checked, changed });
+});
+
 // ---------------------------------------------------------------- engine settings
 
 // The fallback engine is a user choice, off by default: it never runs unless the user turned it on
