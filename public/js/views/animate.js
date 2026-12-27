@@ -25,9 +25,14 @@ const DURATIONS = [4, 6, 8];
 
 const STATUS = {
   draft: { ar: 'لسه متحركش', en: 'Not animated', color: '#8b8b9a' },
-  queued: { ar: 'في الطابور', en: 'Queued', color: '#ffcc66' },
-  running: { ar: 'بيتولّد', en: 'Generating', color: '#7fb8ff' },
-  ready: { ar: 'جاهز', en: 'Ready', color: '#7ee2a8' },
+  queued: { ar: 'انتظار', en: 'Waiting', color: '#ffcc66' },
+  generating: { ar: 'قيد التوليد', en: 'Generating', color: '#7fb8ff' },
+  running: { ar: 'قيد التوليد', en: 'Generating', color: '#7fb8ff' },
+  awaiting_download: { ar: 'انتظار التنزيل', en: 'Waiting for download', color: '#c9a6ff' },
+  generation_failed: { ar: 'فشل التوليد', en: 'Generation failed', color: '#ff8f8f' },
+  verify_failed: { ar: 'فشل التحقق من الملف', en: 'File check failed', color: '#ff8f8f' },
+  ready: { ar: 'مكتمل', en: 'Completed', color: '#7ee2a8' },
+  completed: { ar: 'مكتمل', en: 'Completed', color: '#7ee2a8' },
   // A busy provider is not a failure: neutral colour, its own words, and no error icon.
   busy: { ar: 'المزوّد مشغول — إعادة المحاولة لاحقًا', en: 'Provider busy — retry later', color: '#9aa4b2' },
   failed: { ar: 'فشل', en: 'Failed', color: '#ff8f8f' },
@@ -176,12 +181,16 @@ export async function renderAnimate(ctx) {
       <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px">
         ${scenes.map((s, i) => {
           const img = sceneImage(s);
-          const animStatus = s.animation?.status;
-          const status = s.videoUrl ? 'ready'
-            : animStatus === 'busy' ? 'busy'
-              : animStatus === 'queued' ? 'queued'
-                : animStatus === 'running' ? 'running'
-                  : s.status === 'failed' ? 'failed' : 'draft';
+          const state = s.animation?.state || s.animation?.status;
+          const status = state === 'completed' || (s.videoUrl && !state) ? 'completed'
+            : state === 'verify_failed' ? 'verify_failed'
+              : state === 'generation_failed' ? 'generation_failed'
+                : state === 'awaiting_download' ? 'awaiting_download'
+                  : state === 'generating' ? 'generating'
+                    : state === 'queued' ? 'queued'
+                      : state === 'busy' ? 'busy'
+                        : s.videoUrl ? 'completed'
+                          : s.status === 'failed' ? 'failed' : 'draft';
           const progress = s.animation?.progress || 0;
           return `<div class="card" data-scene="${esc(s.id)}" style="margin:0">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">

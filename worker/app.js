@@ -1352,7 +1352,7 @@ app.post('/api/animate', async (c) => {
   ]);
   scenes[idx] = {
     ...scene, status: 'queued', motionPrompt: String(body.prompt || scene.motionPrompt || ''), camera,
-    animation: { jobId, status: 'queued', seconds, camera, imageUrl, prompt, provider: providerId, startedAt: ts },
+    animation: { jobId, status: 'queued', state: 'queued', seconds, camera, imageUrl, prompt, provider: providerId, startedAt: ts },
   };
   await run(c.env, 'UPDATE projects SET scenes = ?, updated_at = ? WHERE id = ?', [JSON.stringify(scenes), ts, project.id]);
   await tick(c.env).catch(() => {});
@@ -1502,6 +1502,29 @@ app.post('/api/projects/:id/scenes/:sceneId/attach', async (c) => {
     newId('ast_'), user.id, project.id, scenes[idx].id, 'video', null, url, JSON.stringify({ provider: engineLabel, bytes }), nowIso(),
   ]);
   return json(c, { scene: { id: scenes[idx].id, videoUrl: url }, credits: user.credits - cost });
+});
+
+// Admin self-test for the clip-state machine: runs the real download + verify step against any URL and
+// records the resulting state on a scene, so "provider said ok but the file is broken" is provable
+// without waiting for a provider to misbehave.
+app.post('/api/admin/animation-selftest', async (c) => {
+  const user = await requireAdmin(c);
+  if (!user) return err(c, 403, 'FORBIDDEN', 'Admins only.');
+  const body = await c.req.json().catch(() => ({}));
+  const projectId = String(body.projectId || '');
+  const sceneId = String(body.sceneId || '');
+  const url = String(body.url || '');
+  const project = await get(c.env, 'SELECT * FROM projects WHERE id = ? AND user_id = ?', [projectId, user.id]);
+  if (!project) return err(c, 404, 'NOT_FOUND', 'Project not found.');
+  const fake = { project_id: project.id, scene_id: sceneId, provider: 'agnes_video', id: 'selftest' };
+  await setClipState(c.env, fake, 'awaiting_download', { progress: 96 });
+  const check = await inspectClip(url);
+  if (!check.ok) {
+    await setClipState(c.env, fake, 'verify_failed', { error: check.reason });
+    return json(c, { state: 'verify_failed', reason: check.reason });
+  }
+  await setClipState(c.env, fake, 'completed', { bytes: check.bytes, stateNote: 'selftest: file downloaded and checked' });
+  return json(c, { state: 'completed', bytes: check.bytes });
 });
 
 // ---------------------------------------------------------------- engine settings
@@ -2043,6 +2066,30 @@ async function finish(env, job, patch) {
 
 // Copy a provider-hosted clip into our media table and return our own URL. Returns null when the
 // clip cannot be fetched or is too large, in which case the caller keeps the remote URL.
+// The six clip states the product distinguishes. The request state and the file state are different
+// things: a provider can succeed while the download fails, so nothing jumps straight to completed.
+const CLIP_STATES = ['queued', 'generating', 'generation_failed', 'awaiting_download', 'verify_failed', 'completed'];
+
+async function setClipState(env, job, state, extra = {}) {
+  try {
+    const project = await get(env, 'SELECT * FROM projects WHERE id = ?', [job.project_id]);
+    if (!project) return;
+    const scenes = JSON.parse(project.scenes || '[]');
+    const idx = scenes.findIndex((s) => s.id === job.scene_id);
+    if (idx === -1) return;
+    const anim = scenes[idx].animation || {};
+    scenes[idx] = {
+      ...scenes[idx],
+      animation: { ...anim, state, stateAt: nowIso(), ...extra },
+      // The legacy status stays in step so the older views keep working.
+      status: state === 'completed' ? 'ready' : state === 'generation_failed' || state === 'verify_failed' ? 'failed' : state === 'queued' ? 'queued' : 'animating',
+    };
+    await run(env, 'UPDATE projects SET scenes = ?, updated_at = ? WHERE id = ?', [JSON.stringify(scenes), nowIso(), project.id]);
+  } catch (e) {
+    console.error('[setClipState]', e.message);
+  }
+}
+
 // Downloads the clip and checks it is a real, non-empty MP4 before anything marks the scene ready.
 // Size alone is not enough: an error page also has bytes, so the MP4 box structure is checked too.
 async function inspectClip(url) {
@@ -2195,6 +2242,7 @@ async function tick(env) {
           status: 'running', progress: 8, provider_job_id: submitted.providerJobId,
           result: JSON.stringify({ meta: submitted.meta || {} }),
         });
+        if (ANIMATION_IDS.includes(job.provider)) await setClipState(env, job, 'generating', { progress: 8 });
       } catch (e) {
         if (e.code === 'PROVIDER_QUEUE_FULL' || e.code === 'PROVIDER_RATE_LIMITED') {
           // A busy provider is not a failure: it is a wait with a ceiling. Three quick tries, then
@@ -2244,6 +2292,7 @@ async function tick(env) {
         continue;
       }
       if (polled.status === 'failed') {
+        if (ANIMATION_IDS.includes(job.provider)) await setClipState(env, job, 'generation_failed', { error: polled.error || 'The provider failed this job.' });
         await refund(env, job, 'refund: generation failed');
         await markSceneFailed(env, job);
         await finish(env, job, { status: 'failed', error_code: polled.errorCode || 'PROVIDER_ERROR', error: polled.error || 'The provider failed the generation.' });
@@ -2253,8 +2302,11 @@ async function tick(env) {
       // finished clip into our own storage before the scene points at it.
       // A provider saying "succeeded" is not proof of a playable file: the bytes are checked before the
       // scene is allowed to call itself ready. Anything that is not a readable MP4 is a failure.
+      // The generation is done but the file is not ours yet: the scene says so explicitly.
+      if (ANIMATION_IDS.includes(job.provider)) await setClipState(env, job, 'awaiting_download', { progress: 96 });
       const check = await inspectClip(polled.videoUrl);
       if (!check.ok) {
+        if (ANIMATION_IDS.includes(job.provider)) await setClipState(env, job, 'verify_failed', { error: check.reason });
         await refund(env, job, 'refund: unusable clip');
         await markSceneFailed(env, job);
         await finish(env, job, { status: 'failed', error_code: 'CLIP_UNUSABLE', error: `The provider returned no usable video file: ${check.reason}.` });
@@ -2263,6 +2315,7 @@ async function tick(env) {
       const stored = await persistVideo(env, job, polled.videoUrl);
       const finalUrl = stored || polled.videoUrl;
       await attachVideo(env, job, finalUrl);
+      if (ANIMATION_IDS.includes(job.provider)) await setClipState(env, job, 'completed', { progress: 100, bytes: check.bytes, storedUrl: finalUrl, stateNote: 'file stored and checked' });
       await run(env, 'INSERT INTO assets (id, user_id, project_id, scene_id, kind, path, url, meta, created_at) VALUES (?,?,?,?,?,?,?,?,?)', [
         newId('ast_'), job.user_id, job.project_id, job.scene_id, 'video', null, finalUrl,
         JSON.stringify({ provider: job.provider, remote: !stored, sourceUrl: polled.videoUrl }), nowIso(),
