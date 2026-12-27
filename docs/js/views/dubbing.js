@@ -3,10 +3,10 @@
 // per-speaker speed, translation, timing, subtitles and a mix. What is not: the Gulf, Saudi and
 // Levantine dialects at quality, lip sync, and voice cloning of any kind. Those are stated on the page.
 
-import { api } from '../api.js?v=my5wbi2s';
-import { esc } from '../ui.js?v=my5wbi2s';
-import { getLocale } from '../i18n.js?v=my5wbi2s';
-import { downloadBlob } from '../webcodecs-export.js?v=my5wbi2s';
+import { api } from '../api.js?v=my5we23a';
+import { esc } from '../ui.js?v=my5we23a';
+import { getLocale } from '../i18n.js?v=my5we23a';
+import { downloadBlob } from '../webcodecs-export.js?v=my5we23a';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 

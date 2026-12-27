@@ -296,7 +296,7 @@ export async function renderAnimate(ctx) {
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
               <button class="btn primary" data-go>${s.videoUrl ? esc(L('حرّك تاني', 'Animate again')) : esc(L('حرّك المشهد', 'Animate this scene'))}</button>
-              ${s.videoUrl ? `<a class="btn" href="#/studio/${esc(project.id)}?tab=export">${esc(L('استخدم في الفيلم', 'Use in film'))}</a>` : ''}
+              ${s.videoUrl && status === 'completed' ? `<a class="btn" href="#/studio/${esc(project.id)}?tab=export">${esc(L('استخدم في الفيلم', 'Use in film'))}</a>` : ''}
               ${(!s.videoUrl && status === 'busy' && engines.fallback.enabled) ? `<button class="btn" data-fallback>${esc(L('جرّب بالمحرك الاحتياطي', 'Try the fallback engine'))}</button>` : ''}
             </div>
             <div data-msg class="muted" style="font-size:12px;margin-top:6px"></div>
