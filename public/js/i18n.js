@@ -15,6 +15,7 @@ const DICT = {
     'nav.ads': 'استوديو الإعلانات',
     'nav.animate': 'AI Cartoon Animation Engine',
     'nav.lipsync': 'Lip Sync Engine',
+    'nav.locked': 'locked',
     'nav.adbuild': 'تجميع الإعلان',
     'nav.admin': 'لوحة الأدمن',
     'nav.qa': 'فحص الجودة',

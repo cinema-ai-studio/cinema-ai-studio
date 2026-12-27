@@ -99,11 +99,25 @@ export async function renderAnimate(ctx) {
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
         <div class="field" style="flex:1;min-width:220px;margin:0">
           <label class="label">${esc(L('صورة من جهازك', 'Image from your device'))}</label>
-          <input class="input" type="file" id="an-file" accept="image/png,image/jpeg,image/webp" />
+          <div style="display:flex;gap:8px;align-items:center">
+            <input type="file" id="an-file" accept="image/png,image/jpeg,image/webp" style="display:none" />
+            <button class="btn" id="an-file-btn" type="button">${esc(L('اختر ملف', 'Choose file'))}</button>
+            <span class="muted" id="an-file-name" style="font-size:12px">${esc(L('مفيش ملف مختار', 'No file chosen'))}</span>
+          </div>
         </div>
         <div class="field" style="flex:1;min-width:220px;margin:0">
           <label class="label">${esc(L('أو رابط صورة', 'Or an image URL'))}</label>
           <input class="input" id="an-url" placeholder="https://..." />
+        </div>
+      </div>
+      <div id="an-preview" style="display:none;align-items:center;gap:10px;margin-top:10px">
+        <img id="an-preview-img" alt="" style="width:180px;height:101px;object-fit:cover;border-radius:10px;border:1px solid rgba(255,255,255,.12)" />
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <span class="muted" style="font-size:11.5px">${esc(L('الصورة اللي هتتحرك', 'The image that will move'))}</span>
+          <div style="display:flex;gap:6px">
+            <button class="btn sm" id="an-change" type="button">${esc(L('تغيير', 'Change'))}</button>
+            <button class="btn sm ghost" id="an-remove" type="button">${esc(L('حذف', 'Remove'))}</button>
+          </div>
         </div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:8px">
@@ -133,7 +147,10 @@ export async function renderAnimate(ctx) {
           <b>${esc(L('المحرك الاحتياطي المجاني', 'Free fallback engine'))}</b>
           <div class="muted" style="font-size:12px;margin-top:2px">${esc(L('Agnes هو الأساسي دايمًا. الاحتياطي بيشتغل بس لو فعّلتيه وAgnes كان مشغول — ومش بيبدّل من غير ما يبان على المشهد.',
             'Agnes is always primary. The fallback runs only if you turn it on and Agnes is busy, and it never switches without saying so on the scene.'))}</div>
-          <div class="muted" style="font-size:11.5px;margin-top:2px">${esc(L(`الحصة اليومية: ${engines.fallback.minutesKnown ? `${engines.fallback.minutesToday} دقيقة` : 'غير متاحة (المنصة مش بتوفرها)'}`, `Daily quota: ${engines.fallback.minutesKnown ? `${engines.fallback.minutesToday} min` : 'not available (the platform does not report it)'}`))}</div>
+          <div class="muted" style="font-size:11.5px;margin-top:2px">
+            ${esc(L('الحالة', 'Status'))}: <b>${esc(engines.fallback.enabled ? L('متاح', 'Available') : L('متوقف', 'Off'))}</b>
+            · ${esc(L(`الحصة اليومية: ${engines.fallback.minutesKnown ? `${engines.fallback.minutesToday} دقيقة` : 'غير متاحة (المنصة مش بتوفرها)'}`, `Daily quota: ${engines.fallback.minutesKnown ? `${engines.fallback.minutesToday} min` : 'not available (the platform does not report it)'}`))}
+          </div>
         </div>
         <label style="display:flex;gap:8px;align-items:center;font-size:13px">
           <input type="checkbox" id="an-fallback" ${engines.fallback.enabled ? 'checked' : ''} />
@@ -177,7 +194,21 @@ export async function renderAnimate(ctx) {
       scenesEl.innerHTML = `<div class="card"><p>${esc(L('المشروع ده مفيهوش مشاهد.', 'This project has no scenes.'))}</p></div>`;
       return;
     }
+    const count = { done: 0, waiting: 0, failed: 0 };
+    scenes.forEach((sc) => {
+      const st = sc.animation?.state || sc.animation?.status;
+      if (sc.videoUrl && (st === 'completed' || !st)) count.done += 1;
+      else if (st === 'generation_failed' || st === 'verify_failed' || sc.status === 'failed') count.failed += 1;
+      else count.waiting += 1;
+    });
     scenesEl.innerHTML = `
+      <div class="card" style="margin-bottom:12px;display:flex;gap:16px;flex-wrap:wrap;align-items:center">
+        <b>${esc(L('مشاهد الفيلم', 'Film scenes'))}: ${scenes.length}</b>
+        <span style="color:#7ee2a8">${esc(L('مكتمل', 'Completed'))}: ${count.done}</span>
+        <span style="color:#ffcc66">${esc(L('منتظر', 'Waiting'))}: ${count.waiting}</span>
+        <span style="color:#ff8f8f">${esc(L('فاشل', 'Failed'))}: ${count.failed}</span>
+        <span class="muted">${esc(L(`لسه محتاج شغل: ${scenes.length - count.done}`, `Still to do: ${scenes.length - count.done}`))}</span>
+      </div>
       <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px">
         ${scenes.map((s, i) => {
           const img = sceneImage(s);
@@ -197,13 +228,20 @@ export async function renderAnimate(ctx) {
               <b>${esc(L('مشهد', 'Scene'))} ${i + 1}</b>
               <span data-chip>${chip(status, progress)}</span>
             </div>
-            ${s.videoUrl ? `<div class="muted" style="font-size:11.5px;margin-bottom:6px">${esc(L('المحرك', 'Engine'))}: <b>${esc(s.videoProvider === 'agnes_video' ? 'Agnes AI' : (ENGINE_LABEL[s.videoProvider] || s.videoProvider || '—'))}</b></div>` : ''}
-            <div style="aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center;margin-bottom:8px" data-media>
+            ${s.videoUrl ? `<div class="muted" style="font-size:11.5px;margin-bottom:6px;line-height:1.7">
+              ${esc(L('المحرك', 'Engine'))}: <b>${esc(s.videoProvider === 'agnes_video' ? 'Agnes AI' : (ENGINE_LABEL[s.videoProvider] || s.videoProvider || '—'))}</b>
+              ${s.generatedAt ? ` · ${esc(L('تاريخ', 'Date'))}: ${esc(new Date(s.generatedAt).toLocaleString(getLocale() === 'ar' ? 'ar-EG' : 'en-GB', { dateStyle: 'short', timeStyle: 'short' }))}` : ''}
+              <br />${esc(L('الملف محفوظ في تخزين دائم ومربوط بالمشهد', 'The file is stored permanently and linked to this scene'))}
+              ${s.animation?.bytes ? ` · ${esc(`${Math.round(s.animation.bytes / 1024)} KB`)}` : ''}
+            </div>` : ''}
+            <div style="aspect-ratio:16/9;background:#0b0b12;border:1px dashed rgba(255,255,255,.14);border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center;margin-bottom:8px;position:relative" data-media>
               ${s.videoUrl
-                ? `<video src="${esc(s.videoUrl)}" controls playsinline preload="metadata" style="width:100%;height:100%;object-fit:cover"></video>`
-                : img
-                  ? `<img src="${esc(img)}" alt="" style="width:100%;height:100%;object-fit:cover;opacity:.85" />`
-                  : `<span class="muted" style="font-size:12px">${esc(L('مفيش صورة للمشهد', 'No still for this scene'))}</span>`}
+                ? `<video src="${esc(s.videoUrl)}" controls playsinline preload="metadata" style="width:100%;height:100%;object-fit:cover"></video>
+                   <span style="position:absolute;inset-inline-end:8px;top:8px;background:rgba(0,0,0,.6);border-radius:6px;padding:2px 6px;font-size:11px">${esc(`${Number(s.animation?.seconds) || s.duration || 4}s`)}</span>`
+                : `<div style="text-align:center;padding:10px">
+                     ${img ? `<img src="${esc(img)}" alt="" style="max-height:96px;border-radius:8px;opacity:.55" />` : ''}
+                     <div style="margin-top:6px;font-size:12.5px;color:#9aa4b2">${esc(L('لسه متحركش — مفيش كليب للمشهد', 'Not animated yet — this scene has no clip'))}</div>
+                   </div>`}
             </div>
             <div class="field" style="margin:0 0 8px">
               <label class="label">${esc(L('الحركة المطلوبة', 'Motion prompt'))}</label>
@@ -381,6 +419,37 @@ export async function renderAnimate(ctx) {
   const singleMsg = view.querySelector('#an-single-msg');
   const singleOut = view.querySelector('#an-single-out');
   view.querySelector('#an-seconds').oninput = (e) => { view.querySelector('#an-seconds-label').textContent = `${e.target.value}s`; };
+
+  // (1) the chosen image is shown before anything is generated, with change and remove.
+  const previewBox = view.querySelector('#an-preview');
+  const previewImg = view.querySelector('#an-preview-img');
+  const fileInput = view.querySelector('#an-file');
+  const fileName = view.querySelector('#an-file-name');
+  const urlInput = view.querySelector('#an-url');
+  const showPreview = (src) => {
+    if (!src) { previewBox.style.display = 'none'; previewImg.removeAttribute('src'); return; }
+    previewImg.src = src;
+    previewBox.style.display = 'flex';
+  };
+  view.querySelector('#an-file-btn').onclick = () => fileInput.click();
+  fileInput.onchange = () => {
+    const f = fileInput.files?.[0];
+    fileName.textContent = f ? f.name : L('مفيش ملف مختار', 'No file chosen');
+    if (f) showPreview(URL.createObjectURL(f));
+  };
+  urlInput.onchange = () => showPreview(urlInput.value.trim());
+  view.querySelector('#an-change').onclick = () => {
+    fileInput.value = '';
+    fileName.textContent = L('مفيش ملف مختار', 'No file chosen');
+    urlInput.value = '';
+    fileInput.click();
+  };
+  view.querySelector('#an-remove').onclick = () => {
+    fileInput.value = '';
+    urlInput.value = '';
+    fileName.textContent = L('مفيش ملف مختار', 'No file chosen');
+    showPreview(null);
+  };
   view.querySelector('#an-go').onclick = async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;

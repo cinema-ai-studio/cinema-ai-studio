@@ -80,7 +80,7 @@ const NAV = [
   { id: 'shorts', icon: icons.templates, path: '/shorts' },
   { id: 'ads', icon: icons.studio || icons.templates, path: '/ads' },
   { id: 'animate', icon: icons.film || icons.studio || icons.templates, path: '/animate' },
-  { id: 'lipsync', icon: icons.studio || icons.templates, path: '/lipsync' },
+  { id: 'lipsync', icon: icons.studio || icons.templates, path: '/lipsync', locked: true },
   { id: 'settings', icon: icons.settings, path: '/settings' },
   { id: 'plans', icon: icons.plans, path: '/plans' },
   { id: 'admin', icon: icons.settings, path: '/admin' },
@@ -100,7 +100,7 @@ function shell(route, contentEl) {
         <nav class="nav">
           ${NAV.map(
             (item) => `<a class="nav-item ${route.name === item.id || (route.name === 'studio' && item.id === 'dashboard') ? 'active' : ''}" href="#${item.path}">
-              ${item.icon}<span>${esc(t(`nav.${item.id}`))}</span></a>`
+              ${item.icon}<span>${esc(t(`nav.${item.id}`))}</span>${item.locked ? ` <small style="color:#ff8f8f;font-size:10px">${esc(t('nav.locked'))}</small>` : ''}</a>`
           ).join('')}
         </nav>
         <button class="btn primary" id="new-project-btn">${icons.plus}<span>${esc(t('nav.newProject'))}</span></button>

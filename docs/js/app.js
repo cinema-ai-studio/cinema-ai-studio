@@ -1,23 +1,23 @@
-import { api, ApiError } from './api.js?v=my5vu1m5';
-import { setLocale, t, getLocale } from './i18n.js?v=my5vu1m5';
-import { icons, esc, initials, toast } from './ui.js?v=my5vu1m5';
-import { renderAuth } from './views/auth.js?v=my5vu1m5';
-import { renderDashboard } from './views/dashboard.js?v=my5vu1m5';
-import { renderStudio } from './views/studio.js?v=my5vu1m5';
-import { renderTemplates } from './views/templates.js?v=my5vu1m5';
-import { renderSettings } from './views/settings.js?v=my5vu1m5';
-import { renderPlans } from './views/plans.js?v=my5vu1m5';
-import { renderVfx } from './views/vfx.js?v=my5vu1m5';
-import { renderTimeline } from './views/timeline.js?v=my5vu1m5';
-import { renderDubbing } from './views/dubbing.js?v=my5vu1m5';
-import { renderSound } from './views/sound.js?v=my5vu1m5';
-import { renderShorts } from './views/shorts.js?v=my5vu1m5';
-import { renderAds } from './views/ads.js?v=my5vu1m5';
-import { renderAdBuild } from './views/adbuild.js?v=my5vu1m5';
-import { renderAdmin } from './views/admin.js?v=my5vu1m5';
-import { renderQa } from './views/qa.js?v=my5vu1m5';
-import { renderAnimate } from './views/animate.js?v=my5vu1m5';
-import { renderLipsync } from './views/lipsync.js?v=my5vu1m5';
+import { api, ApiError } from './api.js?v=my5w15vy';
+import { setLocale, t, getLocale } from './i18n.js?v=my5w15vy';
+import { icons, esc, initials, toast } from './ui.js?v=my5w15vy';
+import { renderAuth } from './views/auth.js?v=my5w15vy';
+import { renderDashboard } from './views/dashboard.js?v=my5w15vy';
+import { renderStudio } from './views/studio.js?v=my5w15vy';
+import { renderTemplates } from './views/templates.js?v=my5w15vy';
+import { renderSettings } from './views/settings.js?v=my5w15vy';
+import { renderPlans } from './views/plans.js?v=my5w15vy';
+import { renderVfx } from './views/vfx.js?v=my5w15vy';
+import { renderTimeline } from './views/timeline.js?v=my5w15vy';
+import { renderDubbing } from './views/dubbing.js?v=my5w15vy';
+import { renderSound } from './views/sound.js?v=my5w15vy';
+import { renderShorts } from './views/shorts.js?v=my5w15vy';
+import { renderAds } from './views/ads.js?v=my5w15vy';
+import { renderAdBuild } from './views/adbuild.js?v=my5w15vy';
+import { renderAdmin } from './views/admin.js?v=my5w15vy';
+import { renderQa } from './views/qa.js?v=my5w15vy';
+import { renderAnimate } from './views/animate.js?v=my5w15vy';
+import { renderLipsync } from './views/lipsync.js?v=my5w15vy';
 
 export const state = {
   me: null,
@@ -80,7 +80,7 @@ const NAV = [
   { id: 'shorts', icon: icons.templates, path: '/shorts' },
   { id: 'ads', icon: icons.studio || icons.templates, path: '/ads' },
   { id: 'animate', icon: icons.film || icons.studio || icons.templates, path: '/animate' },
-  { id: 'lipsync', icon: icons.studio || icons.templates, path: '/lipsync' },
+  { id: 'lipsync', icon: icons.studio || icons.templates, path: '/lipsync', locked: true },
   { id: 'settings', icon: icons.settings, path: '/settings' },
   { id: 'plans', icon: icons.plans, path: '/plans' },
   { id: 'admin', icon: icons.settings, path: '/admin' },
@@ -100,7 +100,7 @@ function shell(route, contentEl) {
         <nav class="nav">
           ${NAV.map(
             (item) => `<a class="nav-item ${route.name === item.id || (route.name === 'studio' && item.id === 'dashboard') ? 'active' : ''}" href="#${item.path}">
-              ${item.icon}<span>${esc(t(`nav.${item.id}`))}</span></a>`
+              ${item.icon}<span>${esc(t(`nav.${item.id}`))}</span>${item.locked ? ` <small style="color:#ff8f8f;font-size:10px">${esc(t('nav.locked'))}</small>` : ''}</a>`
           ).join('')}
         </nav>
         <button class="btn primary" id="new-project-btn">${icons.plus}<span>${esc(t('nav.newProject'))}</span></button>
