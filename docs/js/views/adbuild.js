@@ -4,11 +4,11 @@
 // voiceover comes from the free voice engine and the music from the CC0 library. The file that comes
 // out is the file the browser encoded, not a claim that something rendered.
 
-import { api } from '../api.js?v=my65vo6l';
-import { esc } from '../ui.js?v=my65vo6l';
-import { getLocale } from '../i18n.js?v=my65vo6l';
-import { exportProjectMp4 } from '../webcodecs-export.js?v=my65vo6l';
-import { runQualityChecks } from '../qa.js?v=my65vo6l';
+import { api } from '../api.js?v=my65x2mz';
+import { esc } from '../ui.js?v=my65x2mz';
+import { getLocale } from '../i18n.js?v=my65x2mz';
+import { exportProjectMp4 } from '../webcodecs-export.js?v=my65x2mz';
+import { runQualityChecks } from '../qa.js?v=my65x2mz';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
