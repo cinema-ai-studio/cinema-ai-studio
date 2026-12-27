@@ -2139,6 +2139,21 @@ async function noteAttempt(env, job, entry) {
 
 async function tick(env) {
   try {
+    // The quiet window: parked jobs get one fresh chance after midnight, once per night, so a film
+    // resumes by itself without the user pressing anything - and without retrying all day.
+    const cairoHour = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Africa/Cairo' }).format(new Date()));
+    if (cairoHour < 6) {
+      const today = new Date().toISOString().slice(0, 10);
+      const parked = await all(env, "SELECT * FROM jobs WHERE status = 'waiting' AND type = 'video' ORDER BY updated_at ASC LIMIT 10", []).catch(() => []);
+      for (const p of parked) {
+        const req = JSON.parse(p.request || '{}');
+        if (req.nightResumed === today) continue;
+        await finish(env, p, {
+          status: 'queued', progress: 1, error_code: null, error: null,
+          request: JSON.stringify({ ...req, attempts: 0, retryAt: null, nightResumed: today }),
+        });
+      }
+    }
     // One Agnes clip at a time: the free tier rejects a second concurrent submit with 429. The rest of
     // the queue waits in the database, so a long run can stop and pick up where it left off.
     const idsSql = ANIMATION_IDS.map((id) => `'${id}'`).join(',');
