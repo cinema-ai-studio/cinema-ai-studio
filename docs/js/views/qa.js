@@ -2,10 +2,10 @@
 // the ones that can be fixed from here. The report is regenerated after every fix, so the user sees the
 // same measurement change rather than a green tick that came from a button press.
 
-import { api } from '../api.js?v=my5we23a';
-import { esc } from '../ui.js?v=my5we23a';
-import { getLocale } from '../i18n.js?v=my5we23a';
-import { runQualityChecks } from '../qa.js?v=my5we23a';
+import { api } from '../api.js?v=my5wlp1j';
+import { esc } from '../ui.js?v=my5wlp1j';
+import { getLocale } from '../i18n.js?v=my5wlp1j';
+import { runQualityChecks } from '../qa.js?v=my5wlp1j';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 const SIZES = { '9:16': [720, 1280], '1:1': [1080, 1080], '16:9': [1280, 720] };

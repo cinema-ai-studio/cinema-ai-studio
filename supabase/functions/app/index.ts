@@ -19,6 +19,10 @@ function buildEnv() {
     CORS_ORIGIN: Deno.env.get('CORS_ORIGIN') || '',
     CROSS_SITE: Deno.env.get('CROSS_SITE') || '',
     AGNES_API_KEY: Deno.env.get('AGNES_API_KEY') || '',
+    // Clips are stored as objects in our own Storage bucket; without these two the app falls back
+    // to keeping the bytes in the media row, which is still ours but not what we prefer.
+    SUPABASE_URL: Deno.env.get('SUPABASE_URL') || '',
+    SUPABASE_SERVICE_ROLE_KEY: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '',
   };
   return env;
 }

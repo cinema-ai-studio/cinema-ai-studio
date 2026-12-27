@@ -43,6 +43,10 @@ export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS plans (id TEXT PRIMARY KEY, name_ar TEXT NOT NULL, name_en TEXT NOT NULL, price INTEGER NOT NULL DEFAULT 0, credits INTEGER NOT NULL DEFAULT 0, max_resolution TEXT NOT NULL DEFAULT '720p', watermark INTEGER NOT NULL DEFAULT 0, concurrency INTEGER NOT NULL DEFAULT 1, features_ar TEXT NOT NULL DEFAULT '[]', features_en TEXT NOT NULL DEFAULT '[]', sort INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS characters (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT NOT NULL, profile TEXT NOT NULL DEFAULT '{}', ref_url TEXT, created_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS media (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL, mime TEXT NOT NULL, b64 TEXT NOT NULL, created_at TEXT NOT NULL)`,
+  // Clips are stored as objects in the Supabase Storage bucket `clips`; the row keeps the object
+  // path. Rows written before that change (and rows written while the bucket was unreachable)
+  // still carry the bytes themselves in b64.
+  `ALTER TABLE media ADD COLUMN storage_path TEXT`,
 ];
 
 let schemaReady = null;

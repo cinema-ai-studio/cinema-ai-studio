@@ -643,6 +643,74 @@ app.delete('/api/projects/:id', async (c) => {
 
 // ---------------------------------------------------------------- media (images, voice)
 
+function publicBase(env) {
+  return (env.PUBLIC_BASE_URL || 'https://yphzkwtxsykkoremyhue.supabase.co/functions/v1/app').replace(/\/$/, '');
+}
+
+// Clips live in our own Supabase Storage bucket, never on the provider's temporary link. The bucket is
+// private: the only way to read a clip is through /media/:id, which streams it from here.
+const CLIP_BUCKET = 'clips';
+
+function storageClient(env) {
+  const url = (env.SUPABASE_URL || 'https://yphzkwtxsykkoremyhue.supabase.co').replace(/\/$/, '');
+  const key = env.SUPABASE_SERVICE_ROLE_KEY || '';
+  if (!key) return null;
+  return { url, key };
+}
+
+async function storagePutClip(env, name, bytes, mime) {
+  const s = storageClient(env);
+  if (!s) return null;
+  try {
+    const res = await fetch(`${s.url}/storage/v1/object/${CLIP_BUCKET}/${name}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${s.key}`, 'Content-Type': mime || 'video/mp4', 'x-upsert': 'true' },
+      body: bytes,
+    });
+    if (!res.ok) {
+      console.error('[storagePut]', res.status, (await res.text().catch(() => '')).slice(0, 200));
+      return null;
+    }
+    return name;
+  } catch (e) {
+    console.error('[storagePut]', e.message);
+    return null;
+  }
+}
+
+async function storageGetClip(env, path) {
+  const s = storageClient(env);
+  if (!s) return null;
+  try {
+    const res = await fetch(`${s.url}/storage/v1/object/${CLIP_BUCKET}/${path}`, { headers: { Authorization: `Bearer ${s.key}` } });
+    if (!res.ok) return null;
+    const buf = new Uint8Array(await res.arrayBuffer());
+    return buf.length ? buf : null;
+  } catch (e) {
+    console.error('[storageGet]', e.message);
+    return null;
+  }
+}
+
+// One place that turns bytes into a durable clip: the bucket first, our own database second, and the
+// provider's link never. Returns null only when neither of our two stores took the file.
+async function storeClipBytes(env, userId, bytes, mime = 'video/mp4') {
+  const mediaId = newId('med_');
+  const path = await storagePutClip(env, `${mediaId}.mp4`, bytes, mime);
+  if (path) {
+    await run(env, 'INSERT INTO media (id, user_id, kind, mime, b64, storage_path, created_at) VALUES (?,?,?,?,?,?,?)', [
+      mediaId, userId, 'video', mime, '', path, nowIso(),
+    ]);
+    return { mediaId, where: 'bucket', bytes: bytes.length, url: `${publicBase(env)}/media/${mediaId}` };
+  }
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+  await run(env, 'INSERT INTO media (id, user_id, kind, mime, b64, created_at) VALUES (?,?,?,?,?,?)', [
+    mediaId, userId, 'video', mime, btoa(binary), nowIso(),
+  ]);
+  return { mediaId, where: 'database', bytes: bytes.length, url: `${publicBase(env)}/media/${mediaId}` };
+}
+
 function mediaUrl(c, id) {
   const base = c.env.PUBLIC_BASE_URL || new URL(c.req.url).origin;
   return `${base.replace(/\/$/, '')}/media/${id}`;
@@ -651,7 +719,14 @@ function mediaUrl(c, id) {
 app.get('/media/:id', async (c) => {
   const row = await get(c.env, 'SELECT * FROM media WHERE id = ?', [c.req.param('id')]);
   if (!row) return c.text('Not found', 404);
-  const bytes = Uint8Array.from(atob(row.b64), (ch) => ch.charCodeAt(0));
+  // Clips are objects in our bucket; older rows (and rows written while the bucket was unreachable)
+  // carry the bytes in the row itself.
+  let bytes = null;
+  if (row.storage_path) bytes = await storageGetClip(c.env, row.storage_path);
+  if (!bytes) {
+    if (!row.b64) return c.text('Not found', 404);
+    bytes = Uint8Array.from(atob(row.b64), (ch) => ch.charCodeAt(0));
+  }
   // Media is fetched cross-origin by the SPA (and by the browser export, which needs to read the
   // audio into a WebAudio graph), so the response carries the CORS headers itself rather than
   // relying on the middleware to merge them into a raw Response.
@@ -1483,25 +1558,33 @@ app.post('/api/projects/:id/scenes/:sceneId/attach', async (c) => {
   const idx = scenes.findIndex((s) => s.id === c.req.param('sceneId'));
   if (idx === -1) return err(c, 404, 'SCENE_NOT_FOUND', 'Scene not found in this project.');
   const seconds = Math.min(20, Math.max(1, Number(body.duration) || scenes[idx].duration || 4));
-  const cost = Math.max(2, Math.ceil(seconds * CREDITS_PER_SECOND));
-  if (user.credits < cost) return err(c, 402, 'INSUFFICIENT_CREDITS', `This shot needs ${cost} credits and you have ${user.credits}.`, { needed: cost, available: user.credits });
-  const mediaId = newId('med_');
-  await run(c.env, 'INSERT INTO media (id, user_id, kind, mime, b64, created_at) VALUES (?,?,?,?,?,?)', [
-    mediaId, user.id, 'video', 'video/mp4', b64, nowIso(),
-  ]);
-  const url = mediaUrl(c, mediaId);
-  const engineLabel = engineId || 'browser-hf-space';
-  scenes[idx] = { ...scenes[idx], videoUrl: url, videoAssetId: mediaId, videoProvider: engineLabel, status: 'ready', generatedAt: nowIso() };
+  // The animation engines are free by policy: the fallback Space costs nothing, and attaching its clip
+  // must not touch the user's credits. Anything else keeps the usual per-second price.
+  const engineLabel = String(body.engineId || body.provider || 'browser-hf-space');
+  const freeEngine = ['hf_space', 'browser-hf-space', 'agnes_video'].includes(engineLabel);
+  const cost = freeEngine ? 0 : Math.max(2, Math.ceil(seconds * CREDITS_PER_SECOND));
+  if (!freeEngine && user.credits < cost) return err(c, 402, 'INSUFFICIENT_CREDITS', `This shot needs ${cost} credits and you have ${user.credits}.`, { needed: cost, available: user.credits });
+  const raw = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+  if (raw.length < 2048 || !String.fromCharCode(...raw.slice(0, 64)).includes('ftyp')) {
+    return err(c, 400, 'CLIP_UNUSABLE', 'The clip is not a readable MP4 file, so it was not attached.');
+  }
+  // Bytes go into our own storage; the scene never points at a provider link.
+  const stored = await storeClipBytes(c.env, user.id, raw, 'video/mp4');
+  const url = stored.url;
+  scenes[idx] = { ...scenes[idx], videoUrl: url, videoAssetId: stored.mediaId, videoProvider: engineLabel, status: 'ready', generatedAt: nowIso(),
+    animation: { ...(scenes[idx].animation || {}), state: 'completed', stateAt: nowIso(), bytes: raw.length, storedUrl: url, storedWhere: stored.where, stateNote: 'file stored and checked' } };
   await run(c.env, 'UPDATE projects SET scenes = ?, updated_at = ? WHERE id = ?', [JSON.stringify(scenes), nowIso(), project.id]);
-  await run(c.env, 'UPDATE users SET credits = credits - ? WHERE id = ?', [cost, user.id]);
-  await run(c.env, 'INSERT INTO credit_ledger (id, user_id, delta, reason, job_id, created_at) VALUES (?,?,?,?,?,?)', [
-    newId('led_'), user.id, -cost, `browser-video:${scenes[idx].id}`, null, nowIso(),
-  ]);
-  await settleReferral(c.env, user.id);
+  if (cost > 0) {
+    await run(c.env, 'UPDATE users SET credits = credits - ? WHERE id = ?', [cost, user.id]);
+    await run(c.env, 'INSERT INTO credit_ledger (id, user_id, delta, reason, job_id, created_at) VALUES (?,?,?,?,?,?)', [
+      newId('led_'), user.id, -cost, `browser-video:${scenes[idx].id}`, null, nowIso(),
+    ]);
+    await settleReferral(c.env, user.id);
+  }
   await run(c.env, 'INSERT INTO assets (id, user_id, project_id, scene_id, kind, path, url, meta, created_at) VALUES (?,?,?,?,?,?,?,?,?)', [
-    newId('ast_'), user.id, project.id, scenes[idx].id, 'video', null, url, JSON.stringify({ provider: engineLabel, bytes }), nowIso(),
+    newId('ast_'), user.id, project.id, scenes[idx].id, 'video', null, url, JSON.stringify({ provider: engineLabel, bytes: raw.length, storedWhere: stored.where }), nowIso(),
   ]);
-  return json(c, { scene: { id: scenes[idx].id, videoUrl: url }, credits: user.credits - cost });
+  return json(c, { scene: { id: scenes[idx].id, videoUrl: url }, credits: user.credits - cost, charged: cost, storedWhere: stored.where, bytes: raw.length });
 });
 
 // Admin self-test for the clip-state machine: runs the real download + verify step against any URL and
@@ -1527,6 +1610,29 @@ app.post('/api/admin/animation-selftest', async (c) => {
   return json(c, { state: 'completed', bytes: check.bytes });
 });
 
+// Proves the store path end to end: download the bytes, put them in our own storage, then read our
+// own link back and compare it to what came in. No scene is touched and nothing is charged.
+app.post('/api/admin/clip-store-selftest', async (c) => {
+  const user = await requireAdmin(c);
+  if (!user) return err(c, 403, 'FORBIDDEN', 'Admins only.');
+  const body = await c.req.json().catch(() => ({}));
+  const url = String(body.url || '');
+  if (!url) return err(c, 400, 'URL_REQUIRED', 'Pass the source clip URL.');
+  const check = await inspectClip(url);
+  if (!check.ok) return json(c, { ok: false, stage: 'download', reason: check.reason });
+  const stored = await persistVideo(c.env, { user_id: user.id }, url);
+  if (!stored) return json(c, { ok: false, stage: 'store', reason: 'the bytes could not be stored' });
+  const readBack = await inspectClip(stored.url);
+  return json(c, {
+    ok: readBack.ok && readBack.bytes === stored.bytes,
+    sourceBytes: check.bytes,
+    storedBytes: stored.bytes,
+    ourUrl: stored.url,
+    where: stored.where,
+    readBack: { ok: readBack.ok, status: readBack.ok ? 200 : null, bytes: readBack.bytes || null, reason: readBack.reason || null },
+  });
+});
+
 // A clip whose file lives on someone else's temporary link is not a finished clip: the Space deletes
 // those files, and a scene must not keep saying "completed" over a link that no longer plays. This
 // re-checks every scene that points outside our own media storage and downgrades the ones that are gone.
@@ -1536,20 +1642,26 @@ app.post('/api/projects/:id/clips/reverify', async (c) => {
   const project = await get(c.env, 'SELECT * FROM projects WHERE id = ? AND user_id = ?', [c.req.param('id'), user.id]);
   if (!project) return err(c, 404, 'NOT_FOUND', 'Project not found.');
   const scenes = JSON.parse(project.scenes || '[]');
-  const base = (c.env.PUBLIC_BASE_URL || 'https://yphzkwtxsykkoremyhue.supabase.co/functions/v1/app').replace(/\/$/, '');
+  const base = publicBase(c.env);
   const checked = [];
   let changed = false;
   for (let i = 0; i < scenes.length; i += 1) {
     const sc = scenes[i];
     if (!sc.videoUrl) continue;
-    if (sc.videoUrl.startsWith(base) && sc.animation?.state === 'completed') { checked.push({ id: sc.id, ok: true, stored: true }); continue; }
-    if (sc.videoUrl.startsWith(base)) { checked.push({ id: sc.id, ok: true, stored: true }); continue; }
+    const ours = sc.videoUrl.startsWith(base);
+    // "It is on our domain" is not proof: the object behind it has to answer with real bytes. This
+    // fetches every link, ours included, so a stored row that lost its file cannot stay "completed".
     const check = await inspectClip(sc.videoUrl);
-    checked.push({ id: sc.id, ok: check.ok, stored: false, reason: check.reason || null });
+    checked.push({ id: sc.id, ok: check.ok, stored: ours, reason: check.reason || null, bytes: check.bytes || null });
     if (!check.ok) {
+      const reasonAr = ours
+        ? `ملف الكليب مش موجود في تخزيننا (${check.reason}). أعيدي التحريك.`
+        : `لينك الكليب القديم مابقاش شغال (${check.reason}). الملف كان على تخزين مؤقت. أعيدي التحريك.`;
       scenes[i] = {
         ...sc,
-        animation: { ...(sc.animation || {}), state: 'verify_failed', stateAt: nowIso(), error: `The clip link is no longer reachable: ${check.reason}` },
+        deadVideoUrl: sc.videoUrl,
+        videoUrl: null,
+        animation: { ...(sc.animation || {}), state: 'verify_failed', stateAt: nowIso(), error: reasonAr },
         status: 'failed',
       };
       changed = true;
@@ -2145,17 +2257,14 @@ async function inspectClip(url) {
 async function persistVideo(env, job, remoteUrl) {
   try {
     const res = await fetch(remoteUrl, { headers: { 'User-Agent': 'CinemaAIStudio/1.0' } });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      console.error('[persistVideo] download', res.status);
+      return null;
+    }
     const bytes = new Uint8Array(await res.arrayBuffer());
     if (!bytes.length || bytes.length > 12000000) return null;
-    let binary = '';
-    for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
-    const mediaId = newId('med_');
-    await run(env, 'INSERT INTO media (id, user_id, kind, mime, b64, created_at) VALUES (?,?,?,?,?,?)', [
-      mediaId, job.user_id, 'video', 'video/mp4', btoa(binary), nowIso(),
-    ]);
-    const base = (env.PUBLIC_BASE_URL || 'https://yphzkwtxsykkoremyhue.supabase.co/functions/v1/app').replace(/\/$/, '');
-    return `${base}/media/${mediaId}`;
+    const stored = await storeClipBytes(env, job.user_id, bytes, 'video/mp4');
+    return { ...stored, sourceUrl: remoteUrl };
   } catch (e) {
     console.error('[persistVideo]', e.message);
     return null;
@@ -2344,15 +2453,24 @@ async function tick(env) {
         await finish(env, job, { status: 'failed', error_code: 'CLIP_UNUSABLE', error: `The provider returned no usable video file: ${check.reason}.` });
         continue;
       }
+      // The provider's own link is temporary: it is never what the scene points at. The clip only
+      // becomes ours when its bytes are in our storage, and a failed copy is a failed clip.
       const stored = await persistVideo(env, job, polled.videoUrl);
-      const finalUrl = stored || polled.videoUrl;
-      await attachVideo(env, job, finalUrl);
-      if (ANIMATION_IDS.includes(job.provider)) await setClipState(env, job, 'completed', { progress: 100, bytes: check.bytes, storedUrl: finalUrl, stateNote: 'file stored and checked' });
+      if (!stored) {
+        const reason = 'the clip could not be copied into our own storage';
+        if (ANIMATION_IDS.includes(job.provider)) await setClipState(env, job, 'verify_failed', { error: reason });
+        await refund(env, job, 'refund: clip not stored');
+        await markSceneFailed(env, job);
+        await finish(env, job, { status: 'failed', error_code: 'CLIP_STORE_FAILED', error: `The provider made a clip but ${reason}.` });
+        continue;
+      }
+      await attachVideo(env, job, stored.url);
+      if (ANIMATION_IDS.includes(job.provider)) await setClipState(env, job, 'completed', { progress: 100, bytes: check.bytes, storedUrl: stored.url, storedWhere: stored.where, stateNote: 'file stored and checked' });
       await run(env, 'INSERT INTO assets (id, user_id, project_id, scene_id, kind, path, url, meta, created_at) VALUES (?,?,?,?,?,?,?,?,?)', [
-        newId('ast_'), job.user_id, job.project_id, job.scene_id, 'video', null, finalUrl,
-        JSON.stringify({ provider: job.provider, remote: !stored, sourceUrl: polled.videoUrl }), nowIso(),
+        newId('ast_'), job.user_id, job.project_id, job.scene_id, 'video', null, stored.url,
+        JSON.stringify({ provider: job.provider, storedWhere: stored.where, mediaId: stored.mediaId, sourceUrl: polled.videoUrl }), nowIso(),
       ]);
-      await finish(env, job, { status: 'succeeded', progress: 100, result: JSON.stringify({ videoUrl: finalUrl, remote: !stored, sourceUrl: polled.videoUrl }) });
+      await finish(env, job, { status: 'succeeded', progress: 100, result: JSON.stringify({ videoUrl: stored.url, storedWhere: stored.where, sourceUrl: polled.videoUrl }) });
     }
   } catch (e) {
     console.error('[tick]', e.message);
