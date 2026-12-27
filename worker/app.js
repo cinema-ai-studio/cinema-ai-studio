@@ -2082,7 +2082,11 @@ async function tick(env) {
         });
       } catch (e) {
         if (e.code === 'PROVIDER_QUEUE_FULL' || e.code === 'PROVIDER_RATE_LIMITED') {
-          const wait = Number((e.detail && e.detail.retryAfter) || (e.code === 'PROVIDER_RATE_LIMITED' ? 60 : 25));
+          // A full queue is a shared, hours-long condition: hammering it every 25 seconds only adds
+          // pressure and gets the free account throttled. Back off exponentially and stop at 15 minutes.
+          const tries = (JSON.parse(job.request || '{}').attempts || 0);
+          const base = Number((e.detail && e.detail.retryAfter) || 0);
+          const wait = tries < 3 ? Math.max(base, 150) : tries < 8 ? 600 : 900;
           const req0 = JSON.parse(job.request || '{}');
           await finish(env, job, {
             status: 'queued', progress: 1, error_code: e.code,
