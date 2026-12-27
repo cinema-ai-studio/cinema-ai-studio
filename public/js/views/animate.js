@@ -38,6 +38,20 @@ const STATUS = {
   failed: { ar: 'فشل', en: 'Failed', color: '#ff8f8f' },
 };
 
+// A failure reason is shown in the user's language; the technical tail is kept so nothing is hidden.
+function errorText(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return L('المزوّد ما أنتجش فيديو', 'The provider produced no video');
+  if (/no longer reachable/i.test(text)) {
+    const code = (text.match(/HTTP \d{3}/) || [])[0] || '';
+    return L(`لينك الكليب القديم مابقاش شغال${code ? ` (${code})` : ''} — الملف كان على تخزين مؤقت. أعيدي التحريك.`,
+      `${text}`);
+  }
+  if (/not an MP4 container/i.test(text)) return L('الملف اللي رجع مش فيديو سليم', 'The file that came back is not a valid video');
+  if (/moov atom/i.test(text)) return L('الملف ناقص ومش بيتشغّل', 'The file is incomplete and cannot play');
+  return text;
+}
+
 function chip(status, progress) {
   const s = STATUS[status] || STATUS.draft;
   const label = L(s.ar, s.en);
@@ -249,7 +263,7 @@ export async function renderAnimate(ctx) {
                 : status === 'generation_failed' || status === 'verify_failed' || status === 'failed'
                   ? `<div style="text-align:center;padding:12px">
                        <div style="font-size:13px;color:#ff8f8f;font-weight:700">${esc(status === 'verify_failed' ? L('فشل التحقق من الملف', 'File check failed') : L('فشل التوليد', 'Generation failed'))}</div>
-                       <div class="muted" style="font-size:11.5px;margin-top:4px">${esc(s.animation?.error || L('المزوّد ما أنتجش فيديو', 'The provider produced no video'))}</div>
+                       <div class="muted" style="font-size:11.5px;margin-top:4px">${esc(errorText(s.animation?.error))}</div>
                      </div>`
                   : `<div style="text-align:center;padding:10px">
                        ${img ? `<img src="${esc(img)}" alt="" style="max-height:96px;border-radius:8px;opacity:.55" />` : ''}

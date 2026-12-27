@@ -2,9 +2,9 @@
 // jobs, the credit ledger, provider configs. Nothing is seeded, and anything the runtime cannot
 // measure is written as what it is instead of a made-up figure.
 
-import { api } from '../api.js?v=my5w8jpz';
-import { esc } from '../ui.js?v=my5w8jpz';
-import { getLocale } from '../i18n.js?v=my5w8jpz';
+import { api } from '../api.js?v=my5wbi2s';
+import { esc } from '../ui.js?v=my5wbi2s';
+import { getLocale } from '../i18n.js?v=my5wbi2s';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
