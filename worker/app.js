@@ -1510,12 +1510,14 @@ app.post('/api/characters', async (c) => {
     projectId: boundProject,
     name: name.slice(0, 60),
     age: String(body.age || '').slice(0, 40),
-    appearance: String(body.appearance || '').slice(0, 300),
-    clothing: String(body.clothing || '').slice(0, 200),
-    accessories: String(body.accessories || '').slice(0, 160),
-    expression: String(body.expression || '').slice(0, 120),
-    movement: String(body.movement || '').slice(0, 120),
-    personality: String(body.personality || '').slice(0, 160),
+    // Clothing carries the whole garment description (a khimar is not a two-word item), so the
+    // limits are wide enough that a full sentence is never cut in half.
+    appearance: String(body.appearance || '').slice(0, 400),
+    clothing: String(body.clothing || '').slice(0, 400),
+    accessories: String(body.accessories || '').slice(0, 200),
+    expression: String(body.expression || '').slice(0, 200),
+    movement: String(body.movement || '').slice(0, 200),
+    personality: String(body.personality || '').slice(0, 200),
   };
   let refUrl = null;
   if (body.refAssetId) {
@@ -1573,12 +1575,12 @@ app.put('/api/characters/:id', async (c) => {
     ...profile,
     name: body.name === undefined ? row.name : String(body.name).trim().slice(0, 60) || row.name,
     age: pick('age', 40),
-    appearance: pick('appearance', 300),
-    clothing: pick('clothing', 200),
-    accessories: pick('accessories', 160),
-    expression: pick('expression', 120),
-    movement: pick('movement', 120),
-    personality: pick('personality', 160),
+    appearance: pick('appearance', 400),
+    clothing: pick('clothing', 400),
+    accessories: pick('accessories', 200),
+    expression: pick('expression', 200),
+    movement: pick('movement', 200),
+    personality: pick('personality', 200),
   };
   if (body.projectId !== undefined) {
     const pid = String(body.projectId || '').trim();
