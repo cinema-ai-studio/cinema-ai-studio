@@ -5,10 +5,10 @@
 // background, and camera movement. Hair and clothes move as part of the motion but are not controlled
 // on their own, and lip sync needs a paid provider, so that row is labelled and locked instead of faked.
 
-import { api } from '../api.js?v=my7egb7y';
-import { generateInBrowser } from '../browser-gen.js?v=my7egb7y';
-import { esc } from '../ui.js?v=my7egb7y';
-import { getLocale } from '../i18n.js?v=my7egb7y';
+import { api } from '../api.js?v=my7ehmna';
+import { generateInBrowser } from '../browser-gen.js?v=my7ehmna';
+import { esc } from '../ui.js?v=my7ehmna';
+import { getLocale } from '../i18n.js?v=my7ehmna';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 
@@ -65,7 +65,7 @@ export async function renderAnimate(ctx) {
   const providers = provData.providers || [];
   let engines = { fallback: { enabled: false, minutesKnown: false, minutesToday: null } };
   try { engines = await api.get('/api/settings/engines'); } catch { /* settings are optional here */ }
-  const ENGINE_LABEL = { agnes_video: 'Agnes AI', hf_space: 'Hugging Face (احتياطي)', 'browser-hf-space': 'Hugging Face (احتياطي)' };
+  const ENGINE_LABEL = { agnes_video: 'Agnes AI', flow: 'Flow (خارجي)', hf_space: 'Hugging Face (احتياطي)', 'browser-hf-space': 'Hugging Face (احتياطي)' };
   const projects = projectsData.projects || [];
   const wanted = route.id || new URLSearchParams((location.hash.split('?')[1] || '')).get('project');
   let projectId = wanted || projects[0]?.id || null;

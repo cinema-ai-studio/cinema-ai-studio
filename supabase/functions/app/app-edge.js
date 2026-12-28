@@ -1649,7 +1649,8 @@ app.post('/api/projects/:id/scenes/:sceneId/attach', async (c) => {
   // The animation engines are free by policy: the fallback Space costs nothing, and attaching its clip
   // must not touch the user's credits. Anything else keeps the usual per-second price.
   const engineLabel = String(body.engineId || body.provider || 'browser-hf-space');
-  const freeEngine = ['hf_space', 'browser-hf-space', 'agnes_video'].includes(engineLabel);
+  // A clip made outside the app (Flow) is attached, not generated here, so it never spends app credits.
+  const freeEngine = ['hf_space', 'browser-hf-space', 'agnes_video', 'flow', 'external'].includes(engineLabel);
   const cost = freeEngine ? 0 : Math.max(2, Math.ceil(seconds * CREDITS_PER_SECOND));
   if (!freeEngine && user.credits < cost) return err(c, 402, 'INSUFFICIENT_CREDITS', `This shot needs ${cost} credits and you have ${user.credits}.`, { needed: cost, available: user.credits });
   const raw = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));

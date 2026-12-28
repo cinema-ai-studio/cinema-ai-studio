@@ -65,7 +65,7 @@ export async function renderAnimate(ctx) {
   const providers = provData.providers || [];
   let engines = { fallback: { enabled: false, minutesKnown: false, minutesToday: null } };
   try { engines = await api.get('/api/settings/engines'); } catch { /* settings are optional here */ }
-  const ENGINE_LABEL = { agnes_video: 'Agnes AI', hf_space: 'Hugging Face (احتياطي)', 'browser-hf-space': 'Hugging Face (احتياطي)' };
+  const ENGINE_LABEL = { agnes_video: 'Agnes AI', flow: 'Flow (خارجي)', hf_space: 'Hugging Face (احتياطي)', 'browser-hf-space': 'Hugging Face (احتياطي)' };
   const projects = projectsData.projects || [];
   const wanted = route.id || new URLSearchParams((location.hash.split('?')[1] || '')).get('project');
   let projectId = wanted || projects[0]?.id || null;
