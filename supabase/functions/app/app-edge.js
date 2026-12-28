@@ -1659,8 +1659,19 @@ app.post('/api/projects/:id/scenes/:sceneId/attach', async (c) => {
   // Bytes go into our own storage; the scene never points at a provider link.
   const stored = await storeClipBytes(c.env, user.id, raw, 'video/mp4');
   const url = stored.url;
+  // "Completed" is earned, not assumed: our own copy is read back and must come back whole, with a
+  // playable container, before the scene is allowed to say it is done. A short or unreadable copy
+  // leaves the scene exactly as it was.
+  const readBack = await inspectClip(url);
+  if (!readBack.ok || readBack.bytes !== raw.length) {
+    return err(c, 502, 'STORE_VERIFY_FAILED',
+      `The clip was stored but did not read back intact (${readBack.ok ? `${readBack.bytes} of ${raw.length} bytes` : readBack.reason}). The scene was not marked completed.`,
+      { storedMediaId: stored.mediaId, readBack });
+  }
   scenes[idx] = { ...scenes[idx], videoUrl: url, videoAssetId: stored.mediaId, videoProvider: engineLabel, status: 'ready', generatedAt: nowIso(),
-    animation: { ...(scenes[idx].animation || {}), state: 'completed', stateAt: nowIso(), bytes: raw.length, storedUrl: url, storedWhere: stored.where, stateNote: 'file stored and checked' } };
+    animation: { ...(scenes[idx].animation || {}), state: 'completed', stateAt: nowIso(), bytes: raw.length, verifiedBytes: readBack.bytes,
+      storedUrl: url, storedWhere: stored.where, sourceLink: body.sourceUrl ? String(body.sourceUrl).slice(0, 300) : null,
+      sourceLinkDropped: true, stateNote: 'our own copy read back whole and playable; no provider link is used' } };
   await run(c.env, 'UPDATE projects SET scenes = ?, updated_at = ? WHERE id = ?', [JSON.stringify(scenes), nowIso(), project.id]);
   if (cost > 0) {
     await run(c.env, 'UPDATE users SET credits = credits - ? WHERE id = ?', [cost, user.id]);
@@ -1672,7 +1683,7 @@ app.post('/api/projects/:id/scenes/:sceneId/attach', async (c) => {
   await run(c.env, 'INSERT INTO assets (id, user_id, project_id, scene_id, kind, path, url, meta, created_at) VALUES (?,?,?,?,?,?,?,?,?)', [
     newId('ast_'), user.id, project.id, scenes[idx].id, 'video', null, url, JSON.stringify({ provider: engineLabel, bytes: raw.length, storedWhere: stored.where }), nowIso(),
   ]);
-  return json(c, { scene: { id: scenes[idx].id, videoUrl: url }, credits: user.credits - cost, charged: cost, storedWhere: stored.where, bytes: raw.length });
+  return json(c, { scene: { id: scenes[idx].id, videoUrl: url }, credits: user.credits - cost, charged: cost, storedWhere: stored.where, bytes: raw.length, verifiedBytes: readBack.bytes, state: 'completed' });
 });
 
 // Admin self-test for the clip-state machine: runs the real download + verify step against any URL and
