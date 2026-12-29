@@ -9,6 +9,9 @@ on:
       - 'public/js/views/studio.js'
       - 'tests/**'
       - 'scripts/test-all.mjs'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/tests.yml'
   pull_request:
   workflow_dispatch:
 
