@@ -25,4 +25,6 @@ jobs:
         run: npm test
       - name: The live and browser suites need credentials
         if: ${{ env.TEST_EMAIL == '' }}
-        run: echo "live and browser suites skipped: set TEST_EMAIL and TEST_PASSWORD as repository secrets to run them"
+        run: |
+          echo "live and browser suites skipped"
+          echo "set TEST_EMAIL and TEST_PASSWORD as repository secrets to run them"
