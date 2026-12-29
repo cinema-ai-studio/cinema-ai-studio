@@ -29,8 +29,13 @@ function parseTap(suiteName, out) {
     const m = lines[i].match(/^(not ok|ok)\s+\d+\s+-\s+(.*)$/);
     if (!m) continue;
     const passed = m[1] === 'ok';
-    const name = m[2].trim();
+    const [rawName, directive] = m[2].split(' # ');
+    const name = rawName.trim();
     let reason = '';
+    if (directive && /SKIP/i.test(directive)) {
+      results.push({ suite: suiteName, name, passed: true, skipped: true, reason: `skipped (${directive.replace(/^SKIP\s*/i, '')})` });
+      continue;
+    }
     if (!passed) {
       const block = lines.slice(i, i + 18).join('\n');
       const err = block.match(/error:\s*'([^']*)'/s) || block.match(/error:\s*\|-?\n\s*(.+)/);
