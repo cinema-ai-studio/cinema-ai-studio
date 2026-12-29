@@ -22,6 +22,10 @@ permissions:
 jobs:
   unit:
     runs-on: ubuntu-latest
+    # Set TEST_EMAIL and TEST_PASSWORD as repository secrets to also run the live and browser suites.
+    env:
+      TEST_EMAIL: ${{ secrets.TEST_EMAIL }}
+      TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
