@@ -288,3 +288,43 @@ the confirmation accepted), and the account was gone from the list afterwards.
 `401 BAD_CREDENTIALS` ×7, then `429 TOO_MANY_ATTEMPTS` for attempts 8, 9 and 10. The counter is per
 handle and per IP over a 15-minute window, so a shared office IP can lock several people out at once;
 that trade-off is deliberate and should be revisited if it bites. The attempts table is never pruned.
+
+## 7. Defect: a scene field edit erased the saved clip (found 29 Dec 2026, fixed 795d721)
+
+**What happened.** Changing a scene's duration in the studio from 4 to 3 sent the whole scene array
+from the copy the page had loaded, that copy still had `videoUrl: null`, and the server wrote it as
+given. The clip file stayed in the bucket, but the scene stopped pointing at it, and because the save
+also carried `status: "ready"` the card kept saying the scene was finished while it was empty.
+
+**Root cause.** `PUT /api/projects/:id` rebuilt every scene from the request body, so an absent media
+field was indistinguishable from a deliberate delete. The client made it worse by sending fields it
+does not edit.
+
+**Fix.**
+- `PUT /api/projects/:id` merges each incoming scene with the stored one by id. Media fields
+  (`videoUrl`, `videoAssetId`, `videoProvider`, `generatedAt`, `animation`, `imageUrl`, `imageAssetId`,
+  `voiceUrl`, `voiceAssetId`, `voiceDurationMs`, `characterId`, `characterRefUrl`, `filmRefUrl`) are
+  kept from storage when the incoming value is missing; only `clearVideo` / `clearImage` / `clearVoice`
+  remove them. Text fields still follow the user's input.
+- A scene with no `videoUrl` can no longer hold `status: "ready"`; it is saved as `draft`.
+- `studio.js` sends only the fields that screen edits (id, text, subtitle, prompt, duration, speaker,
+  transition), so the client cannot rewrite media it never loaded.
+
+**Proof - server, with the exact bug payload** (test project `prj_d42f75b7`, scene `scn_b6ce08bd`):
+
+| Step | duration | status | clip | bytes | md5 |
+| --- | --- | --- | --- | --- | --- |
+| before | 4 | ready | med_8e44a3da | 444432 | 1b249e42efdcfdbf0b20eedc1cff0f28 |
+| after PUT `{duration:3, videoUrl:null, animation:null}` | 3 | ready | med_8e44a3da | 444432 | 1b249e42efdcfdbf0b20eedc1cff0f28 |
+
+`cmp` on the two downloads: identical. A second scene sent as `{status:"ready", videoUrl:null}` came
+back `status: "draft"`.
+
+**Proof - real UI** (build `my8x7gq7`, studio page, scene `scn_b6ce08bd` with clip `med_90f63ccf`):
+
+| Step | field | clip | bytes | md5 |
+| --- | --- | --- | --- | --- |
+| before | 6 | med_90f63ccf | 444432 | 1b249e42efdcfdbf0b20eedc1cff0f28 |
+| after typing 5 and autosave | 5 | med_90f63ccf | 444432 | 1b249e42efdcfdbf0b20eedc1cff0f28 |
+
+The preview kept playing the clip after the save; credits stayed 82, nothing was generated.
