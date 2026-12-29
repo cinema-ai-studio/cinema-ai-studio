@@ -63,18 +63,18 @@ for (const suite of wanted) {
 
 const pad = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s.padEnd(n));
 console.log(`\n${pad('TEST', 58)} ${pad('RESULT', 7)} REASON`);
-console.log('-'.repeat(110));
+console.log('-'.repeat(128));
 for (const r of results) {
   const state = r.skipped ? 'SKIP' : r.passed ? 'PASS' : 'FAIL';
-  console.log(`${pad(r.name, 58)} ${pad(state, 7)} ${r.reason || ''}`);
+  console.log(`${pad(r.name, 76)} ${pad(state, 7)} ${r.reason || ''}`);
 }
 const failed = results.filter((r) => !r.passed && !r.skipped).length;
 const skipped = results.filter((r) => r.skipped).length;
 const passed = results.filter((r) => r.passed && !r.skipped).length;
-console.log('-'.repeat(110));
+console.log('-'.repeat(128));
 console.log(`${passed} passed · ${failed} failed · ${skipped} skipped`);
 if (failed) {
   console.log('\nThe change is NOT accepted: a failing test means the scene save is broken.');
   process.exit(1);
 }
-console.log('\nEvery test passed.');
+console.log(skipped ? `\nEvery test that ran passed. ${skipped} test(s) were skipped, not passed.` : '\nEvery test passed.');
