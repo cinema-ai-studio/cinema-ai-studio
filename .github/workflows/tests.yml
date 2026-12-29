@@ -25,7 +25,18 @@ jobs:
           node-version: '22'
       - run: npm ci
       - name: Scene save regression tests
-        run: npm test
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee /tmp/report.txt
+      - name: Publish the test report
+        if: always()
+        run: |
+          {
+            echo '### Scene save regression'
+            echo '```'
+            cat /tmp/report.txt 2>/dev/null || echo 'no report was produced'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: The live and browser suites need credentials
         if: ${{ env.TEST_EMAIL == '' }}
         run: |
