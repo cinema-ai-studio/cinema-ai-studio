@@ -61,7 +61,7 @@ for (const suite of wanted) {
   }
 }
 
-const pad = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s.padEnd(n));
+const pad = (s, n) => (s.length > n ? s : s.padEnd(n));
 console.log(`\n${pad('TEST', 58)} ${pad('RESULT', 7)} REASON`);
 console.log('-'.repeat(128));
 for (const r of results) {
