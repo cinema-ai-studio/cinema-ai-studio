@@ -328,3 +328,11 @@ back `status: "draft"`.
 | after typing 5 and autosave | 5 | med_90f63ccf | 444432 | 1b249e42efdcfdbf0b20eedc1cff0f28 |
 
 The preview kept playing the clip after the save; credits stayed 82, nothing was generated.
+
+**Regression tests (added 29 Dec 2026, `f7f0d58`).** `npm test` runs them and prints one line per
+test with PASS/FAIL/SKIP and the reason; a single failure exits 1. The suites are
+`tests/scene-merge.test.js` (the merge rules), `tests/scene-save.live.test.js` (a real clip through
+the real API, byte-compared) and `tests/scene-preview.browser.test.js` (Chromium: the duration typed
+into the real studio input, the clip still playing afterwards). The live and browser suites need
+`TEST_EMAIL` / `TEST_PASSWORD`; without them they report SKIP. `.github/workflows/tests.yml` runs
+`npm test` on every change to the scene-save path.
