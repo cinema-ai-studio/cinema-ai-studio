@@ -3,9 +3,9 @@
 // themselves need a video provider (image-to-video); when none is connected the page says so and the
 // scenes stay as written plans with their stills, never as a pretend finished film.
 
-import { api } from '../api.js?v=my7ehmna';
-import { esc } from '../ui.js?v=my7ehmna';
-import { getLocale } from '../i18n.js?v=my7ehmna';
+import { api } from '../api.js?v=my8x7gq7';
+import { esc } from '../ui.js?v=my8x7gq7';
+import { getLocale } from '../i18n.js?v=my8x7gq7';
 
 const L = (ar, en) => (getLocale() === 'ar' ? ar : en);
 

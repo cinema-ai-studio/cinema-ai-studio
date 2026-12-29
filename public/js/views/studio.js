@@ -94,10 +94,15 @@ export async function renderStudio(ctx) {
   }
 
   async function save(extra = {}) {
+    // Only the fields this screen edits are sent. The clip, the still and the voice are not ours to
+    // rewrite: a local copy loaded before a clip arrived must never be able to save over it.
     const payload = {
       title: project.title,
       aspect: project.aspect,
-      scenes: project.scenes,
+      scenes: project.scenes.map((s) => ({
+        id: s.id, text: s.text, subtitle: s.subtitle, prompt: s.prompt, duration: s.duration,
+        speaker: s.speaker, transition: s.transition,
+      })),
       settings: project.settings,
       ...extra,
     };

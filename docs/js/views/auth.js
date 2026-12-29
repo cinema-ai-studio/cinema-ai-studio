@@ -1,6 +1,6 @@
-import { api, ApiError } from '../api.js?v=my7ehmna';
-import { t, setLocale, getLocale } from '../i18n.js?v=my7ehmna';
-import { esc, icons } from '../ui.js?v=my7ehmna';
+import { api, ApiError } from '../api.js?v=my8x7gq7';
+import { t, setLocale, getLocale } from '../i18n.js?v=my8x7gq7';
+import { esc, icons } from '../ui.js?v=my8x7gq7';
 
 export function renderAuth(appEl, rerender) {
   const hash = location.hash.replace('#', '') || '/login';
