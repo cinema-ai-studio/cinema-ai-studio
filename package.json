@@ -8,7 +8,10 @@
     "start": "node server/index.js",
     "dev": "node server/index.js",
     "worker:dev": "wrangler dev",
-    "worker:deploy": "wrangler deploy"
+    "worker:deploy": "wrangler deploy",
+    "test": "node scripts/test-all.mjs",
+    "test:live": "node scripts/test-all.mjs --live",
+    "test:browser": "node scripts/test-all.mjs --browser"
   },
   "engines": {
     "node": ">=22"
@@ -22,5 +25,8 @@
     "pg": "^8.11.5",
     "serverless-http": "^3.2.0",
     "wrangler": "^4.177.0"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1"
   }
 }

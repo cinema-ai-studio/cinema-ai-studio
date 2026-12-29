@@ -5,6 +5,7 @@ import { getCookie, setCookie, deleteCookie } from 'npm:hono@4/cookie';
 import { all, get, run, ensureSchema } from './db.js';
 import { randomSecret, totpCode, verifyTotp } from './totp.js';
 import { hashPassword, verifyPassword, encryptJson, decryptJson, maskSecret, newId, randomToken } from './crypto.js';
+import { mergeSceneSave } from './scene-merge.js';
 import { PROVIDER_CATALOG, catalogEntry, publicCatalog } from '../../../server/providers.js';
 import { TEMPLATES } from '../../../server/templates.js';
 import { FORMATS, VOICES, ASPECTS, planFormat, translateToEnglish } from '../../../server/formats.js';
@@ -615,47 +616,7 @@ app.put('/api/projects/:id', async (c) => {
   const row = await get(c.env, 'SELECT * FROM projects WHERE id = ? AND user_id = ?', [c.req.param('id'), user.id]);
   if (!row) return err(c, 404, 'NOT_FOUND', 'Project not found.');
   const { title, aspect, scenes, settings, locale } = await c.req.json().catch(() => ({}));
-  const prevScenes = JSON.parse(row.scenes || '[]');
-  const prevById = new Map(prevScenes.map((s) => [s.id, s]));
-  // A field edit is not a delete. A client that loaded the project before a clip or a still arrived
-  // still carries the older copy, and saving it used to wipe the file reference and leave the scene
-  // looking finished while it pointed at nothing. Media is therefore never taken from an absent
-  // value: only an explicit clear flag removes it. Text fields still follow the user's input.
-  const keepMedia = (incoming, stored) => (incoming === undefined || incoming === null || incoming === '' ? (stored ?? null) : incoming);
-  const keepText = (incoming, stored) => (incoming === undefined ? (stored ?? null) : incoming);
-  const nextScenes = Array.isArray(scenes)
-    ? scenes.map((s, i) => {
-        const prev = s.id ? prevById.get(s.id) : null;
-        const merged = {
-          id: s.id || newId('scn_'), order: i, text: String(s.text || '').slice(0, 4000),
-          subtitle: String(s.subtitle ?? s.text ?? '').slice(0, 4000), prompt: String(s.prompt || '').slice(0, 4000),
-          duration: Math.min(30, Math.max(1, Number(s.duration) || 4)), speaker: String(s.speaker || '').slice(0, 40),
-          transition: s.transition || prev?.transition || 'cut',
-          status: s.status || prev?.status || 'draft',
-          videoUrl: s.clearVideo ? null : keepMedia(s.videoUrl, prev?.videoUrl),
-          videoAssetId: s.clearVideo ? null : keepMedia(s.videoAssetId, prev?.videoAssetId),
-          videoProvider: s.clearVideo ? null : keepMedia(s.videoProvider, prev?.videoProvider),
-          generatedAt: s.clearVideo ? null : keepMedia(s.generatedAt, prev?.generatedAt),
-          animation: s.clearVideo ? null : keepMedia(s.animation, prev?.animation),
-          voiceUrl: s.clearVoice ? null : keepMedia(s.voiceUrl, prev?.voiceUrl),
-          voiceAssetId: s.clearVoice ? null : keepMedia(s.voiceAssetId, prev?.voiceAssetId),
-          voiceDurationMs: s.clearVoice ? null : keepMedia(s.voiceDurationMs, prev?.voiceDurationMs),
-          imageUrl: s.clearImage ? null : keepMedia(s.imageUrl, prev?.imageUrl),
-          imageAssetId: s.clearImage ? null : keepMedia(s.imageAssetId, prev?.imageAssetId),
-          // A scene remembers which character it belongs to and how the shot moves. Dropping these on
-          // save silently detached a shot from its character, so they are carried through as given.
-          characterId: keepMedia(s.characterId, prev?.characterId),
-          characterRefUrl: keepMedia(s.characterRefUrl, prev?.characterRefUrl),
-          filmRefUrl: keepMedia(s.filmRefUrl, prev?.filmRefUrl),
-          motionPrompt: keepText(s.motionPrompt, prev?.motionPrompt),
-          camera: keepText(s.camera, prev?.camera),
-          mode: keepText(s.mode, prev?.mode),
-        };
-        // Nothing without a clip is finished: a scene that lost its file cannot keep saying "ready".
-        if (!merged.videoUrl && merged.status === 'ready') merged.status = 'draft';
-        return merged;
-      })
-    : prevScenes;
+  const nextScenes = mergeSceneSave(JSON.parse(row.scenes || '[]'), scenes, () => newId('scn_'));
   await run(c.env, 'UPDATE projects SET title = ?, aspect = ?, scenes = ?, settings = ?, locale = ?, updated_at = ? WHERE id = ?', [
     title === undefined ? row.title : String(title).slice(0, 120), aspect || row.aspect, JSON.stringify(nextScenes),
     JSON.stringify(settings || JSON.parse(row.settings || '{}')), locale === 'en' || locale === 'ar' ? locale : row.locale,

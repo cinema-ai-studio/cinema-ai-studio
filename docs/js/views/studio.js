@@ -1,10 +1,11 @@
-import { api } from '../api.js?v=my8x7gq7';
-import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my8x7gq7';
-import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my8x7gq7';
-import { generateInBrowser } from '../browser-gen.js?v=my8x7gq7';
-import { t, localized } from '../i18n.js?v=my8x7gq7';
-import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my8x7gq7';
-import { state, navigate, refreshMe } from '../app.js?v=my8x7gq7';
+import { api } from '../api.js?v=my8yd4un';
+import { exportProject, exportSupported, downloadBlob } from '../client-export.js?v=my8yd4un';
+import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js?v=my8yd4un';
+import { generateInBrowser } from '../browser-gen.js?v=my8yd4un';
+import { t, localized } from '../i18n.js?v=my8yd4un';
+import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js?v=my8yd4un';
+import { buildSceneSavePayload } from '../scene-payload.js?v=my8yd4un';
+import { state, navigate, refreshMe } from '../app.js?v=my8yd4un';
 
 // Bundled CC0 music. The free serverless host cannot render music (no ffmpeg), so the app ships
 // a small library of public-domain tracks and mixes the chosen one in the browser export.
@@ -94,18 +95,8 @@ export async function renderStudio(ctx) {
   }
 
   async function save(extra = {}) {
-    // Only the fields this screen edits are sent. The clip, the still and the voice are not ours to
-    // rewrite: a local copy loaded before a clip arrived must never be able to save over it.
-    const payload = {
-      title: project.title,
-      aspect: project.aspect,
-      scenes: project.scenes.map((s) => ({
-        id: s.id, text: s.text, subtitle: s.subtitle, prompt: s.prompt, duration: s.duration,
-        speaker: s.speaker, transition: s.transition,
-      })),
-      settings: project.settings,
-      ...extra,
-    };
+    // Only the fields this screen edits are sent - see scene-payload.js.
+    const payload = buildSceneSavePayload(project, extra);
     const res = await api.put(`/api/projects/${projectId}`, payload);
     project = res.project;
   }

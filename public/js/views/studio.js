@@ -4,6 +4,7 @@ import { exportProjectMp4, webcodecsSupported } from '../webcodecs-export.js';
 import { generateInBrowser } from '../browser-gen.js';
 import { t, localized } from '../i18n.js';
 import { esc, icons, toast, modal, fmtDuration, statusTag } from '../ui.js';
+import { buildSceneSavePayload } from '../scene-payload.js';
 import { state, navigate, refreshMe } from '../app.js';
 
 // Bundled CC0 music. The free serverless host cannot render music (no ffmpeg), so the app ships
@@ -94,18 +95,8 @@ export async function renderStudio(ctx) {
   }
 
   async function save(extra = {}) {
-    // Only the fields this screen edits are sent. The clip, the still and the voice are not ours to
-    // rewrite: a local copy loaded before a clip arrived must never be able to save over it.
-    const payload = {
-      title: project.title,
-      aspect: project.aspect,
-      scenes: project.scenes.map((s) => ({
-        id: s.id, text: s.text, subtitle: s.subtitle, prompt: s.prompt, duration: s.duration,
-        speaker: s.speaker, transition: s.transition,
-      })),
-      settings: project.settings,
-      ...extra,
-    };
+    // Only the fields this screen edits are sent - see scene-payload.js.
+    const payload = buildSceneSavePayload(project, extra);
     const res = await api.put(`/api/projects/${projectId}`, payload);
     project = res.project;
   }
