@@ -95,6 +95,31 @@ test('live: a duration change through the studio payload keeps the clip, byte fo
     const noClip = fake.project.scenes.find((s) => s.id === 'scn_reg_2');
     assert.equal(noClip.videoUrl, null);
     assert.equal(noClip.status, 'draft', 'ready without a clip is downgraded to draft');
+
+    // Adding a scene, then removing it, survives a fresh read of the project.
+    const titleBefore = (await (await call(`/api/projects/${projectId}`)).json()).project.title;
+    const withAdded = await (await call(`/api/projects/${projectId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ scenes: [{ id: sceneId, duration: 2, status: 'ready' }, { text: 'مشهد مضاف', duration: 4 }] }),
+    })).json();
+    const added = withAdded.project.scenes.find((s) => s.text === 'مشهد مضاف');
+    assert.ok(added, 'the added scene is in the saved project');
+    assert.ok(added.id, 'the added scene was given an id');
+    const reread = (await (await call(`/api/projects/${projectId}`)).json()).project;
+    assert.equal(reread.scenes.length, 2, 'the added scene is there after reloading the project');
+    assert.equal(reread.scenes.find((s) => s.id === sceneId).videoUrl, clipUrl, 'the first scene kept its clip');
+
+    const afterDelete = await (await call(`/api/projects/${projectId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ scenes: [{ id: sceneId, duration: 2, status: 'ready' }] }),
+    })).json();
+    const reloaded = (await (await call(`/api/projects/${projectId}`)).json()).project;
+    assert.equal(reloaded.scenes.length, 1, 'the removed scene is gone after reloading');
+    assert.equal(reloaded.scenes.find((s) => s.id === added.id), undefined, 'exactly the removed scene is gone');
+    assert.equal(reloaded.scenes[0].id, sceneId, 'the other scene is still there');
+    assert.equal(reloaded.scenes[0].videoUrl, clipUrl, 'the other scene still has its clip');
+    assert.equal(reloaded.title, titleBefore, 'the project itself was not damaged');
+    assert.equal(afterDelete.project.scenes.length, 1);
   } finally {
     if (projectId) await call(`/api/projects/${projectId}`, { method: 'DELETE' });
   }

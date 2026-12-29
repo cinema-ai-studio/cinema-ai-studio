@@ -88,3 +88,42 @@ test('test 4: text edits are still the user\'s to make', () => {
   assert.equal(after.motionPrompt, 'tilt up');
   assert.equal(after.videoUrl, CLIP);
 });
+
+test('test 5: adding a scene keeps it in the list, with an id and an order', () => {
+  const existing = storedScene();
+  const added = mergeSceneSave([existing], [existing, { text: 'مشهد جديد', duration: 4 }], () => 'scn_added');
+  assert.equal(added.length, 2, 'the new scene is in the list');
+  assert.equal(added[1].id, 'scn_added', 'it was given an id');
+  assert.equal(added[1].order, 1, 'it was given its place in the order');
+  assert.equal(added[1].text, 'مشهد جديد');
+  assert.equal(added[0].videoUrl, CLIP, 'the scene that was already there keeps its clip');
+});
+
+test('test 6: removing a scene drops only that scene and leaves the rest untouched', () => {
+  const keep = storedScene();
+  const drop = { ...storedScene(), id: 'scn_2', videoUrl: 'https://example.test/media/med_clip_2', videoAssetId: 'med_clip_2' };
+  const before = JSON.parse(JSON.stringify([keep, drop]));
+  const after = mergeSceneSave([keep, drop], [{ id: keep.id, text: keep.text, duration: 4 }], () => 'scn_new');
+  assert.equal(after.length, 1, 'the removed scene is gone');
+  assert.equal(after[0].id, keep.id);
+  assert.equal(after[0].videoUrl, CLIP, 'the kept scene still has its clip');
+  assert.deepEqual([keep, drop], before, 'the stored list itself was not mutated');
+});
+
+test('test 7: the duration is clamped to 1-30 and defaults to 4', () => {
+  const cases = [[undefined, 4], [0, 4], ['abc', 4], [0.2, 1], [-5, 1], [1, 1], [30, 30], [45, 30], ['12', 12]];
+  for (const [input, expected] of cases) {
+    const [scene] = mergeSceneSave([], [{ id: 'scn_d', text: 'x', duration: input }], () => 'scn_new');
+    assert.equal(scene.duration, expected, `duration ${JSON.stringify(input)} should become ${expected}`);
+  }
+});
+
+test('test 8: a very long text is cut to 4000 characters and nothing else is damaged', () => {
+  const long = 'ا'.repeat(5000);
+  const [scene] = mergeSceneSave([storedScene()], [{ id: 'scn_1', text: long, prompt: 'وصف سليم', duration: 4 }], () => 'scn_new');
+  assert.equal(scene.text.length, 4000, 'the text is cut at 4000 characters');
+  assert.equal(scene.text, long.slice(0, 4000), 'what is kept is the start of the text, unchanged');
+  assert.equal(scene.prompt, 'وصف سليم', 'the prompt is untouched');
+  assert.equal(scene.videoUrl, CLIP, 'the clip is untouched');
+  assert.equal(scene.characterId, 'chr_1', 'the character is untouched');
+});

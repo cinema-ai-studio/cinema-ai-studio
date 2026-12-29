@@ -39,7 +39,7 @@ function parseTap(suiteName, out) {
     if (!passed) {
       const block = lines.slice(i, i + 18).join('\n');
       const err = block.match(/error:\s*'([^']*)'/s) || block.match(/error:\s*\|-?\n\s*(.+)/);
-      const detail = block.match(/(?:actual|expected|message):\s*(.+)/);
+      const detail = block.match(/(?:actual|expected):\s*(.+)/);
       reason = err ? String(err[1]).split('\n')[0].trim() : 'failed';
       if (detail) reason = `${reason} (${detail[1].trim()})`;
     } else {
