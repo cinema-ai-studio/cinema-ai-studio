@@ -45,6 +45,12 @@ jobs:
             cat /tmp/report.txt 2>/dev/null || echo 'no report was produced'
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Annotate every failing test
+        if: always()
+        run: |
+          grep -E ' FAIL ' /tmp/report.txt | while IFS= read -r line; do
+            echo "::error title=Scene save regression::${line}"
+          done
       - name: Record the counts on the commit
         if: always()
         env:
