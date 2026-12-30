@@ -33,11 +33,11 @@ export function mergeSceneSave(prevScenes, incomingScenes, makeId) {
     const clearImage = Boolean(s && s.clearImage);
     const clearVoice = Boolean(s && s.clearVoice);
     const merged = {
-      id: (s && s.id) || '', order: i,
-      text: String((s && s.text) || ''),
+      id: (s && s.id) || makeId(), order: i,
+      text: String((s && s.text) || '').slice(0, 4000),
       subtitle: String((s && (s.subtitle ?? s.text)) || '').slice(0, 4000),
       prompt: String((s && s.prompt) || '').slice(0, 4000),
-      duration: Number(s && s.duration) || 4,
+      duration: Math.min(30, Math.max(1, Number(s && s.duration) || 4)),
       speaker: String((s && s.speaker) || '').slice(0, 40),
       transition: (s && s.transition) || stored?.transition || 'cut',
       status: (s && s.status) || stored?.status || 'draft',
